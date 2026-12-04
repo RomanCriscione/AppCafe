@@ -1,0 +1,12 @@
+{% extends "admin/index.html" %}
+
+{% block content %}
+  {% if request.user.is_superuser %}
+    <div class="module">
+      <table>
+        <caption><a class="section" href="{% url 'gota_stats:dashboard' %}">Estadísticas de Gota</a></caption>
+      </table>
+    </div>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}

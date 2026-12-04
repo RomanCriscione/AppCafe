@@ -1,0 +1,123 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Inicio</a> &rsaquo; Estadísticas de Gota</div>
+{% endblock %}
+
+{% block content %}
+  <form method="get" class="module">
+    {{ form.non_field_errors }}
+    <div class="form-row">
+      {{ form.desde.errors }} {{ form.desde.label_tag }} {{ form.desde }}
+      {{ form.hasta.errors }} {{ form.hasta.label_tag }} {{ form.hasta }}
+      <input type="submit" value="Aplicar">
+      <a href="{% url 'gota_stats:dashboard' %}">Restablecer</a>
+    </div>
+  </form>
+  <p>El panel admite hasta {{ panel_months }} meses calendario.</p>
+  {% if period %}
+    <p>Período del {{ period.first|date:"d/m/Y" }} al {{ period.last|date:"d/m/Y" }}, inclusive. Las fechas siguen la hora de Buenos Aires. El día de hoy puede estar incompleto.</p>
+
+    <section class="module" aria-labelledby="resumen">
+      <h2 id="resumen">Usuarios</h2>
+      <p><strong>{{ accounts }}</strong> cuentas conservadas que se dieron de alta hasta la fecha de corte. Incluye cuentas administrativas, de dueños e inactivas.</p>
+      <ul>
+        {% for days, number in rolling %}
+          <li><strong>{{ number }}</strong> usuarios con actividad observada en los últimos {{ days }} días al corte</li>
+        {% endfor %}
+      </ul>
+      <p>Las ventanas pueden comenzar antes de Desde. La actividad deduplica usuarios con reseñas, huellas, altas en listas, likes, intentos de check-in, reclamos de visita, reportes, bloqueos o elecciones de beneficios conservados. Son acciones registradas en la web o la app. No hay historial de aperturas ni sesiones móviles.</p>
+    </section>
+
+    <section class="module" aria-labelledby="totales">
+      <h2 id="totales">Totales del período seleccionado</h2>
+      <dl style="display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 1rem;">
+        {% for label, count in period_totals %}
+          <div><dt>{{ label }}</dt><dd style="margin: 0;"><strong>{{ count }}</strong></dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+
+    <section class="module" aria-labelledby="cohortes">
+      <h2 id="cohortes">Activación y retención observadas por cohorte de alta</h2>
+      <p>D0 es la fecha de alta. Cada celda muestra usuarios con alguna acción durante la ventana sobre usuarios que tuvieron todos los días de esa ventana disponibles al corte. Cada ventana incluye las cuentas elegibles aunque no se hayan activado. El día en curso no cuenta para completar una ventana.</p>
+      <div style="overflow-x: auto;">
+        <table>
+          <thead><tr><th scope="col">Mes de alta</th><th scope="col">Altas</th>{% for label in cohort_labels %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for month, registered, windows in cohort_rows %}
+              <tr><th scope="row">{{ month|date:"Y-m" }}</th><td>{{ registered }}</td>
+                {% for observed, eligible, percent in windows %}
+                  <td>{% if eligible %}{{ observed }}/{{ eligible }} ({{ percent }} %){% else %}Sin elegibles{% endif %}</td>
+                {% endfor %}
+              </tr>
+            {% empty %}
+              <tr><td colspan="6">No se conservan altas en el período.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="module" aria-labelledby="mensual">
+      <h2 id="mensual">Evolución mensual</h2>
+      <p>Las cifras cuentan los registros conservados dentro del intervalo. Un cero indica que no hay registros que cumplan la definición. El guion en vistas agregadas indica que falta el conteo de origen. Las filas cafetería-día muestran cuántos conteos se conservaron. Las vistas pueden repetirse por persona.</p>
+      <p>Los check-ins válidos son un subconjunto de los intentos. Las Gotas netas suman movimientos con sus signos. Los cupones se agrupan por emisión, uso registrado o vencimiento sin uso, según la columna. El conteo de vencimientos excluye los cupones marcados como cancelados actualmente.</p>
+      <div style="overflow-x: auto;">
+        <table>
+          <thead><tr><th scope="col">Mes</th>{% for label in monthly_labels %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for month, values in monthly_rows %}
+              <tr><th scope="row">{{ month|date:"Y-m" }}</th>{% for value in values %}<td>{{ value|default_if_none:"—" }}</td>{% endfor %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="module" aria-labelledby="cafeterias">
+      <h2 id="cafeterias">Cafeterías por ubicación</h2>
+      <p>Estado actual del catálogo, independiente de las fechas seleccionadas. Se cuenta una vez cada cafetería con al menos un beneficio marcado activo y vigente, independientemente del stock.</p>
+      {% if location_count > locations|length %}
+        <p>Se muestran las {{ locations|length }} ubicaciones con más cafeterías, de {{ location_count }}. El CSV incluye el listado completo dentro del límite de exportación.</p>
+      {% endif %}
+      <table>
+        <thead><tr><th scope="col">Provincia</th><th scope="col">Localidad</th><th scope="col">Cafeterías</th><th scope="col">Con beneficio activo</th></tr></thead>
+        <tbody>
+          {% for row in locations %}
+            <tr><td>{{ row.province|default:"Sin provincia" }}</td><td>{{ row.location|default:"Sin localidad" }}</td><td>{{ row.total }}</td><td>{{ row.active }}</td></tr>
+          {% empty %}
+            <tr><td colspan="4">No hay cafeterías registradas.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="module" aria-labelledby="cobertura">
+      <h2 id="cobertura">Cobertura de los datos</h2>
+      <p>Primera fecha conservada por indicador hasta el corte, incluso si es anterior a Desde. Antes de esa fecha no hay evidencia en esta fuente. También puede haber períodos incompletos posteriores por bajas, eliminaciones o cambios de funcionalidades. No se puede determinar la cobertura original con estos registros.</p>
+      <p>Las listas y los likes se eliminan al deshacerlos. Los cambios en listas, las ediciones y las lecturas no tienen historial completo. Los puntos y los desbloqueos automáticos se cuentan en sus propias columnas.</p>
+      <table>
+        <thead><tr><th scope="col">Indicador</th><th scope="col">Primer registro conservado</th></tr></thead>
+        <tbody>
+          {% for label, first in coverage %}
+            <tr><th scope="row">{{ label }}</th><td>{% if first %}{{ first|date:"d/m/Y" }}{% else %}Sin registros hasta el corte{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% endif %}
+  <section class="module" aria-labelledby="exportaciones">
+    <h2 id="exportaciones">Descargar CSV</h2>
+    <p>Podés elegir otro rango de hasta {{ export_months }} meses calendario. Las descargas del catálogo muestran el estado actual.</p>
+    <form method="get" action="{% url 'gota_stats:export' dataset='mensual' %}">
+      <div class="form-row">
+        {{ export_form.desde.label_tag }} {{ export_form.desde }}
+        {{ export_form.hasta.label_tag }} {{ export_form.hasta }}
+      </div>
+      {% for name, label in exports %}
+        <button type="submit" formaction="{% url 'gota_stats:export' dataset=name %}">{{ label }}</button>
+      {% endfor %}
+    </form>
+  </section>
+{% endblock %}
