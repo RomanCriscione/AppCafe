@@ -4,12 +4,12 @@
   <p><a href="{% url 'admin:surveys_console' batch.campaign_id %}">{{ batch.campaign.survey.title }} · {{ batch.campaign.name }}</a></p>
   <dl>{% for name, value in totals.items %}<dt>{{ name }}</dt><dd data-total="{{ name }}">{{ value }}</dd>{% endfor %}</dl>
   <table>
-    <thead><tr><th scope="col">Usuario</th><th scope="col">Correo actual</th><th scope="col">Estado</th><th scope="col">Motivo</th><th scope="col">Acción</th></tr></thead>
+    <thead><tr><th scope="col">Usuario</th><th scope="col">Correo</th><th scope="col">Estado</th><th scope="col">Motivo</th><th scope="col">Acción</th></tr></thead>
     <tbody>
       {% for row in rows %}
         <tr data-selection="{{ row.id }}">
           <th scope="row">{% if row.selection.user_id %}<a href="{% url 'admin:surveys_recipient_history' row.selection.user_id %}">{{ row.selection.user }}</a>{% else %}Cuenta eliminada{% endif %}</th>
-          <td>{{ row.selection.user.email|default:"—" }}</td>
+          <td>{% if row.selection.invitation.recipient_email %}{{ row.selection.invitation.recipient_email }}{% else %}{{ row.selection.user.email|default:"—" }}{% endif %}</td>
           <td data-state>{{ row.status }}</td>
           <td data-reason>{{ row.reason }}</td>
           <td>{% if delivery_enabled and row.selection.invitation_id %}

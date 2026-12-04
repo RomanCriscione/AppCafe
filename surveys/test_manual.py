@@ -23,9 +23,8 @@ from .manual import create_manual_batch
 from .manual_admin import CONFIRMATION_SALT
 from .models import (
     Campaign, Invitation, ManualBatch, ManualSelection, Preference, Question, SendingBudget, Submission, Survey,
-    TestMessage,
 )
-from .sending import enqueue, process_manual_batch
+from .admin_delivery import process_admin_invitation
 
 
 def account(name, *, eligible=True, verified=True, email=None, **kwargs):
@@ -170,7 +169,8 @@ class ManualSurveyTests(TestCase):
         batch = result.context["batch"]
         self.assertEqual(batch.selections.filter(invitation__isnull=False).get().user, receivable)
         Preference.objects.filter(user=receivable).update(allowed=False)
-        self.assertEqual(process_manual_batch(batch.pk, 5, 10), 1)
+        invitation = batch.selections.get(user=receivable).invitation
+        self.assertEqual(process_admin_invitation(batch, invitation.pk, "pending", 10), "skipped")
         skipped = batch.selections.get(user=receivable)
         self.assertEqual(skipped.invitation.status, Invitation.Status.SKIPPED)
         self.assertEqual(skipped.reason, "Preferencia de encuestas desactivada")
@@ -255,33 +255,15 @@ class ManualSurveyTests(TestCase):
         self.assertGreaterEqual(len(response.context["rows"]), 13)
         self.assertEqual(len(small), len(large))
 
-    def test_worker_runs_only_requested_batch_respects_budget_and_pause(self):
+    def test_legacy_command_cannot_send_manual_batch(self):
         self.activate()
-        first = self.client.get(self.confirm(self.review([self.member])).url).context["batch"]
-        other = account("other")
-        second = self.client.get(self.confirm(self.review([other])).url).context["batch"]
-        TestMessage.objects.create(campaign=self.campaign, requested_by=self.admin)
-        bulk = Campaign.objects.create(survey=self.survey, name="Automática", subject="Otra", body="Otro mensaje")
-        self.assertTrue(enqueue(bulk.pk, timezone.now()))
-        args = ["--send", "--manual-batch", str(first.pk), "--daily-limit=1"]
-        Campaign.objects.filter(pk=self.campaign.pk).update(status=Campaign.Status.PAUSED)
-        call_command("process_survey_mail", *args, stdout=io.StringIO())
-        self.assertEqual(len(mail.outbox), 0)
-        Campaign.objects.filter(pk=self.campaign.pk).update(status=Campaign.Status.QUEUED)
-        call_command("process_survey_mail", *args, stdout=io.StringIO())
-        call_command("process_survey_mail", *args, stdout=io.StringIO())
-        call_command("process_survey_mail", "--send", "--manual-batch", str(second.pk), "--daily-limit=1",
-                     stdout=io.StringIO())
-        self.assertEqual([message.to for message in mail.outbox], [[self.member.email]])
-        self.assertEqual(SendingBudget.objects.get().count, 1)
-        self.assertEqual(second.selections.get().invitation.status, Invitation.Status.PENDING)
-        self.assertIsNone(TestMessage.objects.get().claimed_at)
-        self.assertFalse(bulk.invitations.exists())
-        call_command("process_survey_mail", "--send", "--test-only", "--daily-limit=3", stdout=io.StringIO())
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIsNone(TestMessage.objects.get().claimed_at)
-        call_command("process_survey_mail", "--send", "--daily-limit=3", stdout=io.StringIO())
-        self.assertEqual(second.selections.get().invitation.status, Invitation.Status.PENDING)
+        batch = self.client.get(self.confirm(self.review([self.member])).url).context["batch"]
+        output = io.StringIO()
+        call_command("process_survey_mail", "--send", "--manual-batch", str(batch.pk), "--daily-limit=1", stdout=output)
+        self.assertIn("Envío por comando deshabilitado", output.getvalue())
+        self.assertEqual(batch.selections.get().invitation.status, Invitation.Status.PENDING)
+        self.assertFalse(SendingBudget.objects.exists())
+        self.assertEqual(mail.outbox, [])
 
 
 @skipUnless(connection.vendor == "postgresql", "Requiere bloqueos de fila de PostgreSQL.")

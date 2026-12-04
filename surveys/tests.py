@@ -5,10 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Barrier, Event
+from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import urlparse
+from uuid import uuid4
 
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
@@ -22,13 +23,16 @@ from django.utils import timezone
 
 from reviews.models import Cafe, CafeWhisper
 
+from .admin_delivery import process_admin_invitation
 from .audience import address_key, audience_rows
+from .manual import create_manual_batch
+from .manual_admin import batch_progress
 from .models import (
     Answer, Campaign, DeliveryAttempt, Invitation, Option, Preference, Question, RateBucket, SendingBudget,
     Submission, Survey, TestMessage,
 )
 from .rate_limits import limited, purge_expired_buckets
-from .sending import enqueue, prepare_campaign, process_queue, token_digest
+from .sending import invitation_version, send_message, token_digest
 
 
 @override_settings(
@@ -127,12 +131,20 @@ class SurveysTests(TestCase):
         self.assertEqual(self.client.post(reverse("admin:surveys_survey_change", args=[created.pk]), data).status_code, 302)
         created.refresh_from_db()
         self.assertEqual((created.title, created.status), ("Revisada", Survey.Status.ACTIVE))
+        review_url = reverse("admin:surveys_manual_review")
+        confirmation_url = reverse("admin:surveys_manual_confirm")
+        selection = {"campaign": self.campaign.pk, "users": self.member.pk}
         self.survey.status = Survey.Status.PAUSED
         self.survey.save()
-        self.assertFalse(enqueue(self.campaign.pk, timezone.now()))
+        paused = self.client.post(review_url, selection)
+        self.assertContains(paused, "La campaña o la encuesta está pausada.")
+        self.assertEqual(self.client.post(confirmation_url, {"confirmation": paused.context["confirmation"]}).status_code, 400)
         self.survey.status = Survey.Status.ACTIVE
         self.survey.save()
-        self.assertEqual(self.client.post(self.console("surveys_operate"), {"action": "queue"}).status_code, 302)
+        reviewed = self.client.post(review_url, selection)
+        self.assertEqual(self.client.post(confirmation_url, {"confirmation": reviewed.context["confirmation"]}).status_code, 302)
+        self.campaign.refresh_from_db()
+        self.assertEqual(self.campaign.mode, Campaign.Mode.MANUAL)
         self.survey.refresh_from_db()
         self.assertIsNotNone(self.survey.frozen_at)
         self.assertEqual(self.client.post(reverse("admin:surveys_question_change", args=[self.single.pk]), {}).status_code, 403)
@@ -308,75 +320,90 @@ class SurveysTests(TestCase):
                     self.assertTrue(limited(f"client-{minute}-{group}", 1))
         self.assertEqual(RateBucket.objects.count(), 10)
 
-    def test_schedule_pause_resume_and_deduplicated_sends(self):
+    def send_via_admin(self, batch, invitation, limit=100):
+        invitation.refresh_from_db()
+
+        def locmem_send(subject, body, email, message_key, *, html):
+            return send_message(subject, body, email, message_key=message_key, html=html)
+
+        with patch("surveys.admin_delivery.send_bounded", side_effect=locmem_send):
+            return process_admin_invitation(batch, invitation.pk, invitation_version(invitation), limit)
+
+    def test_schedule_pause_resume_and_deduplicated_manual_sends(self):
         second = self.account("second")
+        batch = create_manual_batch(uuid4(), self.root, self.campaign.pk, [self.member.pk, second.pk])
+        first_invitation, second_invitation = self.campaign.invitations.order_by("pk")
         now = timezone.now()
-        self.campaign.scheduled_for = now + timedelta(hours=1)
-        self.campaign.save()
-        self.assertTrue(enqueue(self.campaign.pk, now))
-        self.assertEqual(process_queue(10, 100), 0)
-        self.client.force_login(self.root)
-        TestMessage.objects.create(campaign=self.campaign, requested_by=self.root)
-        self.assertEqual(process_queue(10, 100), 0)
+        Campaign.objects.filter(pk=self.campaign.pk).update(scheduled_for=now + timedelta(hours=1))
+        self.assertEqual(self.send_via_admin(batch, first_invitation), "blocked")
         self.assertEqual(mail.outbox, [])
+        self.client.force_login(self.root)
         Campaign.objects.filter(pk=self.campaign.pk).update(scheduled_for=now)
         self.client.post(self.console("surveys_operate"), {"action": "pause"})
-        self.assertEqual(process_queue(10, 100), 0)
+        self.assertEqual(self.send_via_admin(batch, first_invitation), "blocked")
         self.client.post(self.console("surveys_operate"), {"action": "resume"})
-        self.assertEqual(process_queue(1, 100), 1)
-        self.assertEqual(process_queue(10, 100), 1)
-        self.assertEqual(process_queue(10, 100), 0)
-        self.assertEqual(len(mail.outbox), 2)
-        self.assertEqual({email.to[0] for email in mail.outbox}, {self.member.email, second.email})
-        link = next(line.split()[-1] for line in mail.outbox[1].body.splitlines() if "/enlace/#" in line)
+        self.assertEqual(self.send_via_admin(batch, first_invitation), "processed")
+        self.assertEqual(self.send_via_admin(batch, first_invitation), "blocked")
+        self.assertEqual(self.send_via_admin(batch, second_invitation), "processed")
+        self.assertEqual([item.to for item in mail.outbox], [[self.member.email], [second.email]])
+        link = next(line for line in mail.outbox[1].body.splitlines() if "/enlace/#" in line)
         parsed = urlparse(link)
         self.assertEqual((parsed.hostname, parsed.query, parsed.path), ("gogota.ar", "", reverse("surveys:entry")))
-        attempt = DeliveryAttempt.objects.get(invitation__user__email=mail.outbox[1].to[0])
+        attempt = DeliveryAttempt.objects.get(invitation=second_invitation)
         self.assertEqual(mail.outbox[1].extra_headers["Message-ID"], f"<{attempt.message_key}@gogota.ar>")
         self.assertEqual(attempt.invitation.token_digest, token_digest(parsed.fragment))
         self.assertIsNone(attempt.invitation.delivered_at)
 
     def test_retry_only_for_definite_temporary_error_and_daily_budget(self):
-        enqueue(self.campaign.pk, timezone.now())
-        with patch("django.core.mail.message.EmailMessage.send", side_effect=smtplib.SMTPDataError(451, b"private")):
-            process_queue(5, 1)
+        batch = create_manual_batch(uuid4(), self.root, self.campaign.pk, [self.member.pk])
         invitation = self.campaign.invitations.get()
+        with patch("django.core.mail.message.EmailMessage.send", side_effect=smtplib.SMTPDataError(451, b"private")):
+            self.assertEqual(self.send_via_admin(batch, invitation, limit=1), "processed")
+        invitation.refresh_from_db()
         self.assertEqual(invitation.status, Invitation.Status.RETRY)
         self.assertIsNone(invitation.token_digest)
         self.assertEqual(invitation.attempts.get().smtp_code, 451)
+        rows, _ = batch_progress(batch)
+        self.assertIn("SMTP 451", rows[0]["reason"])
+        self.assertNotIn("private", rows[0]["reason"])
         Invitation.objects.filter(pk=invitation.pk).update(available_at=timezone.now())
-        self.assertEqual(process_queue(5, 1), 0)
+        self.assertEqual(self.send_via_admin(batch, invitation, limit=1), "blocked")
         self.assertEqual(SendingBudget.objects.get().count, 1)
         with patch("django.core.mail.message.EmailMessage.send", side_effect=TimeoutError()):
-            process_queue(5, 2)
+            self.assertEqual(self.send_via_admin(batch, invitation, limit=2), "stop")
         invitation.refresh_from_db()
         self.assertEqual(invitation.status, Invitation.Status.UNKNOWN)
         self.assertIsNotNone(invitation.token_digest)
-        self.assertEqual(process_queue(5, 100), 0)
+        rows, _ = batch_progress(batch)
+        self.assertIn("Se perdió la confirmación", rows[0]["reason"])
+        self.assertEqual(self.send_via_admin(batch, invitation), "blocked")
         self.assertEqual(invitation.attempts.count(), 2)
 
-    def test_worker_rechecks_unsubscribe_and_command_defaults_to_no_mail(self):
-        enqueue(self.campaign.pk, timezone.now())
-        prepare_campaign(self.campaign.pk, timezone.now())
-        bucket = RateBucket.objects.create(key="expired", expires_at=timezone.now() - timedelta(minutes=1))
-        with patch("surveys.management.commands.process_survey_mail.process_queue") as processor:
-            call_command("process_survey_mail", stdout=io.StringIO())
-            processor.assert_not_called()
-        self.assertEqual(len(mail.outbox), 0)
-        Preference.objects.filter(user=self.member).update(allowed=False)
-        call_command("process_survey_mail", "--send", "--daily-limit=10", stdout=io.StringIO())
-        self.assertEqual(self.campaign.invitations.get().status, Invitation.Status.SKIPPED)
-        self.assertEqual(len(mail.outbox), 0)
-        self.assertTrue(RateBucket.objects.filter(pk=bucket.pk).exists())
-        with self.assertRaises(CommandError):
-            call_command("process_survey_mail", "--send", "--daily-limit=1000", stdout=io.StringIO())
-        with override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"):
-            with self.assertRaises(CommandError):
-                call_command("process_survey_mail", "--send", "--daily-limit=10", stdout=io.StringIO())
+    def test_legacy_bulk_campaign_and_commands_cannot_send(self):
+        self.client.force_login(self.root)
+        self.assertEqual(self.client.post(self.console("surveys_operate"), {"action": "queue"}).status_code, 404)
+        self.assertNotContains(self.client.get(self.console()), "Programar audiencia completa")
+        now = timezone.now()
+        self.campaign.status = Campaign.Status.QUEUED
+        self.campaign.scheduled_for = self.campaign.audience_ready_at = now
+        self.campaign.save()
+        invitation = Invitation.objects.create(campaign=self.campaign, user=self.member,
+                                               segment=Submission.Segment.ACTIVE, address_digest=address_key(self.member.email))
+        preview = TestMessage.objects.create(campaign=self.campaign, requested_by=self.root)
+        for args in ([], ["--send"], ["--send", "--manual-batch", str(uuid4())], ["--send", "--test-only"]):
+            output = io.StringIO()
+            call_command("process_survey_mail", *args, stdout=output)
+            self.assertIn("Envío por comando deshabilitado", output.getvalue())
+        invitation.refresh_from_db()
+        preview.refresh_from_db()
+        self.assertEqual(invitation.status, Invitation.Status.PENDING)
+        self.assertIsNone(preview.claimed_at)
+        self.assertFalse(SendingBudget.objects.exists())
+        self.assertEqual(mail.outbox, [])
 
     def test_import_verified_delivery_requires_attempt_message_id(self):
-        enqueue(self.campaign.pk, timezone.now())
-        process_queue(5, 100)
+        batch = create_manual_batch(uuid4(), self.root, self.campaign.pk, [self.member.pk])
+        self.send_via_admin(batch, self.campaign.invitations.get())
         attempt = DeliveryAttempt.objects.get()
         with TemporaryDirectory() as directory:
             path = Path(directory) / "deliveries.csv"
@@ -385,43 +412,6 @@ class SurveysTests(TestCase):
             for _ in range(2):
                 call_command("reconcile_survey_deliveries", path, stdout=io.StringIO())
         self.assertIsNotNone(Invitation.objects.get(pk=attempt.invitation_id).delivered_at)
-
-
-@skipUnless(connection.vendor == "postgresql", "La prueba requiere bloqueos de fila de PostgreSQL.")
-class ConcurrentSurveyMailTests(TransactionTestCase):
-    def test_second_worker_does_not_send_an_invitation_in_flight(self):
-        survey = Survey.objects.create(title="Concurrencia", introduction="Local", status=Survey.Status.ACTIVE)
-        Question.objects.create(survey=survey, position=1, label="Comentario", kind=Question.Kind.TEXT)
-        campaign = Campaign.objects.create(survey=survey, name="Concurrencia", subject="Prueba", body="Prueba")
-        SurveysTests.account("concurrent")
-        self.assertTrue(enqueue(campaign.pk, timezone.now()))
-        started = Event()
-        release = Event()
-
-        def simulated_transport(*args, **kwargs):
-            started.set()
-            if not release.wait(10):
-                raise TimeoutError
-            return DeliveryAttempt.Outcome.ACCEPTED, None
-
-        def worker():
-            close_old_connections()
-            try:
-                return process_queue(5, 10)
-            finally:
-                close_old_connections()
-
-        with patch("surveys.sending.send_message", side_effect=simulated_transport) as sender:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                pending = pool.submit(worker)
-                try:
-                    self.assertTrue(started.wait(10))
-                    self.assertEqual(process_queue(5, 10), 0)
-                finally:
-                    release.set()
-                self.assertEqual(pending.result(timeout=10), 1)
-        self.assertEqual(sender.call_count, 1)
-        self.assertEqual(campaign.invitations.get().attempts.count(), 1)
 
 
 @skipUnless(connection.vendor == "postgresql", "La prueba requiere bloqueos de fila de PostgreSQL.")

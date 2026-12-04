@@ -8,7 +8,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from .audience import account_exclusion, address_key, campaign_exclusion, recipient_facts
-from .models import Campaign, Invitation, ManualBatch, ManualSelection, Submission, Survey
+from .models import Campaign, DeliveryAttempt, Invitation, ManualBatch, ManualSelection, Submission, Survey
 from .sending import freeze_survey
 
 
@@ -170,7 +170,11 @@ def create_manual_batch(batch_id, actor, campaign_id, user_ids):
 
 
 def manual_batch_summary(batch):
-    rows = list(batch.selections.select_related("user", "invitation").order_by("pk"))
+    latest = DeliveryAttempt.objects.filter(invitation_id=OuterRef("invitation_id")).order_by("-pk")
+    rows = list(batch.selections.select_related("user", "invitation").annotate(
+        attempt_outcome=Subquery(latest.values("outcome")[:1]),
+        attempt_code=Subquery(latest.values("smtp_code")[:1]),
+    ).order_by("pk"))
     invitations = [row.invitation for row in rows if row.invitation_id]
     return rows, {
         "Seleccionados": len(rows),

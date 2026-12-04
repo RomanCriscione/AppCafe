@@ -18,6 +18,20 @@ SMTP_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 AUTH_FAILURES = {530, 534, 535}
 
 
+def delivery_diagnostic(outcome, code):
+    if code in AUTH_FAILURES:
+        return f"El servidor de correo rechazó la autenticación (SMTP {code})."
+    if outcome == DeliveryAttempt.Outcome.TEMPORARY:
+        return f"El servidor de correo rechazó el intento temporalmente (SMTP {code})."
+    if outcome == DeliveryAttempt.Outcome.FAILED:
+        if code is None:
+            return "La dirección estaba dada de baja al iniciar el envío."
+        return f"El servidor de correo rechazó el intento de forma definitiva (SMTP {code})."
+    if outcome == DeliveryAttempt.Outcome.UNKNOWN:
+        return "Se perdió la confirmación del envío. La invitación queda fuera de los reintentos."
+    return ""
+
+
 def admin_delivery_config():
     limit = settings.SURVEYS_ADMIN_DAILY_LIMIT
     if not 1 <= limit <= 200:

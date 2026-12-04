@@ -3,7 +3,6 @@ import secrets
 from datetime import timedelta
 from hmac import compare_digest
 
-from django.conf import settings
 from django.db import OperationalError, transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -20,17 +19,15 @@ TEST_SURVEY_STATES = {Survey.Status.DRAFT, Survey.Status.ACTIVE}
 TEST_CAMPAIGN_STATES = {Campaign.Status.DRAFT, Campaign.Status.QUEUED}
 
 
-def test_address():
-    address = settings.SURVEYS_REAL_TEST_EMAIL.strip().casefold()
+def test_address(value):
+    if len(value) > 254:
+        return ""
+    address = value.strip().casefold()
     digest = hashlib.sha256(address.encode("utf-8")).hexdigest()
     return address if compare_digest(digest, AUTHORIZED_TEST_DIGEST) and valid_email(address) else ""
 
 
-def test_availability(campaign, address):
-    if not address:
-        return "Configurá el buzón autorizado para la prueba real."
-    if active_opt_outs(address).exists():
-        return "La dirección de prueba está dada de baja de las encuestas."
+def test_availability(campaign):
     if campaign.status not in TEST_CAMPAIGN_STATES or campaign.survey.status not in TEST_SURVEY_STATES:
         return "La campaña o la encuesta está pausada o cerrada."
     if campaign.test_messages.filter(is_live=True).exists():
@@ -38,18 +35,22 @@ def test_availability(campaign, address):
     return ""
 
 
-@sensitive_variables("address", "token", "body", "html")
-def deliver_real_test(campaign_id, actor):
+@sensitive_variables("recipient", "address", "token", "body", "html")
+def deliver_real_test(campaign_id, actor, recipient):
     limit, configuration = admin_delivery_config()
     if not limit:
         return False, configuration
-    address = test_address()
+    address = test_address(recipient)
+    if not address:
+        return False, "Ingresá el correo autorizado para esta prueba."
     now = timezone.now()
     try:
         with admin_delivery_transaction():
             campaign = Campaign.objects.select_for_update().get(pk=campaign_id)
             campaign.survey = Survey.objects.select_for_update().get(pk=campaign.survey_id)
-            if reason := test_availability(campaign, address):
+            if active_opt_outs(address).exists():
+                return False, "La dirección de prueba está dada de baja de las encuestas."
+            if reason := test_availability(campaign):
                 return False, reason
             questions = list(campaign.survey.questions.prefetch_related("options"))
             if not questions or any(q.kind != Question.Kind.TEXT and len(q.options.all()) < 2 for q in questions):

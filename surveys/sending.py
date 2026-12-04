@@ -2,18 +2,16 @@ import hashlib
 import secrets
 import smtplib
 from datetime import timedelta
-from itertools import islice
 
 from django.conf import settings
 from django.core.mail import EmailMessage, EmailMultiAlternatives, get_connection
 from django.db import transaction
 from django.template.loader import render_to_string
-from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
-from .audience import active_opt_outs, audience_rows, delivery_exclusion
-from .models import Campaign, DeliveryAttempt, Invitation, ManualBatch, ManualSelection, SendingBudget, Survey, TestMessage
+from .audience import active_opt_outs, delivery_exclusion
+from .models import Campaign, DeliveryAttempt, Invitation, ManualSelection, SendingBudget, Survey
 
 PUBLIC_ORIGIN = "https://gogota.ar"
 MAX_ATTEMPTS = 3
@@ -60,39 +58,6 @@ def freeze_survey(survey, now):
     return True
 
 
-def enqueue(campaign_id, now):
-    with transaction.atomic():
-        campaign = Campaign.objects.select_for_update().get(pk=campaign_id)
-        survey = Survey.objects.select_for_update().get(pk=campaign.survey_id)
-        if campaign.status != Campaign.Status.DRAFT or survey.status != Survey.Status.ACTIVE:
-            return False
-        if not freeze_survey(survey, now):
-            return False
-        campaign.scheduled_for = campaign.scheduled_for or now
-        campaign.status = Campaign.Status.QUEUED
-        campaign.save(update_fields=["scheduled_for", "status"])
-        return True
-
-
-def prepare_campaign(campaign_id, now):
-    with transaction.atomic():
-        campaign = Campaign.objects.select_for_update().get(pk=campaign_id)
-        if (
-            campaign.status != Campaign.Status.QUEUED or campaign.survey.status != Survey.Status.ACTIVE
-            or campaign.mode != Campaign.Mode.BULK or campaign.scheduled_for > now or campaign.audience_ready_at
-        ):
-            return
-        rows = audience_rows(campaign, now)
-        while batch := list(islice(rows, 500)):
-            Invitation.objects.bulk_create([
-                Invitation(campaign=campaign, user_id=user_id, address_digest=digest, segment=segment,
-                           available_at=now)
-                for user_id, digest, segment in batch
-            ])
-        campaign.started_at = campaign.audience_ready_at = now
-        campaign.save(update_fields=["started_at", "audience_ready_at"])
-
-
 def reserve_budget(now, daily_limit):
     # Reserve before crossing the SMTP boundary. Count failures and tests too.
     budget, _ = SendingBudget.objects.select_for_update().get_or_create(day=now.date())
@@ -135,40 +100,29 @@ def send_message(subject, body, email, *, message_key=None, timeout=15, html=Non
     return DeliveryAttempt.Outcome.UNKNOWN, None
 
 
-def claim_invitation(campaign_id, now, daily_limit, *, manual_batch=None, target=None):
+def claim_invitation(campaign_id, now, daily_limit, *, manual_batch, target):
     with transaction.atomic():
         campaign = Campaign.objects.select_for_update().get(pk=campaign_id)
-        survey = Survey.objects.select_for_update().get(pk=campaign.survey_id) if target is not None else campaign.survey
+        survey = Survey.objects.select_for_update().get(pk=campaign.survey_id)
         if (
             campaign.status != Campaign.Status.QUEUED or survey.status != Survey.Status.ACTIVE
             or not campaign.audience_ready_at or campaign.scheduled_for > now
-            or (campaign.mode == Campaign.Mode.MANUAL) != (manual_batch is not None)
+            or campaign.mode != Campaign.Mode.MANUAL
         ):
             return None
-        available = campaign.invitations.filter(status__in=(Invitation.Status.PENDING, Invitation.Status.RETRY))
-        due = available.filter(available_at__lte=now)
-        if manual_batch is not None:
-            due = due.filter(manual_selection__batch_id=manual_batch)
-        if target is not None:
-            invitation_id, version = target
-            due = due.filter(pk=invitation_id)
-            if campaign.invitations.filter(
-                manual_selection__batch_id=manual_batch, status=Invitation.Status.SENDING,
-            ).exists():
-                return None
-        invitation = due.select_related("user").order_by("available_at", "pk").first()
-        if target is not None and (invitation is None or invitation_version(invitation) != version):
+        invitations = campaign.invitations.filter(manual_selection__batch_id=manual_batch)
+        if invitations.filter(status=Invitation.Status.SENDING).exists():
             return None
-        if invitation is None:
-            if not campaign.invitations.filter(Q(status=Invitation.Status.SENDING) | Q(pk__in=available)).exists():
-                campaign.status = Campaign.Status.FINISHED
-                campaign.save(update_fields=["status"])
+        invitation_id, version = target
+        invitation = invitations.filter(
+            pk=invitation_id, available_at__lte=now, status__in=(Invitation.Status.PENDING, Invitation.Status.RETRY),
+        ).select_related("user").first()
+        if invitation is None or invitation_version(invitation) != version:
             return None
         if reason := delivery_exclusion(invitation.user, campaign, invitation.address_digest):
             invitation.status = Invitation.Status.SKIPPED
             invitation.save(update_fields=["status"])
-            if manual_batch is not None:
-                ManualSelection.objects.filter(invitation=invitation).update(reason=reason)
+            ManualSelection.objects.filter(invitation=invitation).update(reason=reason)
             return ()
         if not reserve_budget(now, daily_limit):
             return None
@@ -209,70 +163,13 @@ def finish_attempt(invitation, attempt, outcome, code, now):
         current.save(update_fields=["status", "accepted_at", "token_digest", "available_at"])
 
 
-def recover_stale(now, *, manual_batch=None):
-    recover_stale_invitations(now, manual_batch=manual_batch)
-    if manual_batch is None:
-        TestMessage.objects.filter(
-            outcome=DeliveryAttempt.Outcome.REQUESTED, claimed_at__lt=now - CLAIM_LIFETIME,
-        ).update(outcome=DeliveryAttempt.Outcome.UNKNOWN)
-
-
 def recover_stale_invitations(now, *, manual_batch):
     with transaction.atomic():
-        stale = Invitation.objects.filter(status=Invitation.Status.SENDING, claimed_at__lt=now - CLAIM_LIFETIME)
-        if manual_batch is None:
-            stale = stale.filter(campaign__mode=Campaign.Mode.BULK)
-        else:
-            stale = stale.filter(manual_selection__batch_id=manual_batch)
+        stale = Invitation.objects.filter(status=Invitation.Status.SENDING, claimed_at__lt=now - CLAIM_LIFETIME,
+                                          manual_selection__batch_id=manual_batch)
         ids = list(stale.select_for_update(of=("self",)).values_list("pk", flat=True))
         Invitation.objects.filter(pk__in=ids).update(status=Invitation.Status.UNKNOWN)
         DeliveryAttempt.objects.filter(invitation_id__in=ids, outcome=DeliveryAttempt.Outcome.REQUESTED).update(
             outcome=DeliveryAttempt.Outcome.UNKNOWN,
         )
         return ids
-
-
-def process_queue(batch_size, daily_limit):
-    now = timezone.now()
-    recover_stale(now)
-    campaigns = Campaign.objects.filter(
-        status=Campaign.Status.QUEUED, mode=Campaign.Mode.BULK, scheduled_for__lte=now,
-        survey__status=Survey.Status.ACTIVE,
-    ).order_by("scheduled_for", "pk").values_list("pk", flat=True)
-    used = 0
-    for campaign_id in list(campaigns[:batch_size]):
-        if used >= batch_size:
-            break
-        prepare_campaign(campaign_id, timezone.now())
-        count, interrupted = process_campaign(campaign_id, batch_size - used, daily_limit)
-        used += count
-        if interrupted:
-            break
-    return used
-
-
-def process_campaign(campaign_id, batch_size, daily_limit, *, manual_batch=None):
-    used = 0
-    while used < batch_size:
-        claim = claim_invitation(campaign_id, timezone.now(), daily_limit, manual_batch=manual_batch)
-        if claim is None:
-            break
-        used += 1
-        if not claim:
-            continue
-        invitation, attempt, token = claim
-        subject, body, html = survey_email(invitation.campaign, token)
-        outcome, code = send_message(
-            subject, body, invitation.recipient_email, message_key=attempt.message_key, html=html,
-        )
-        finish_attempt(invitation, attempt, outcome, code, timezone.now())
-        if outcome == DeliveryAttempt.Outcome.UNKNOWN or code in {530, 534, 535}:
-            return used, True
-    return used, False
-
-
-def process_manual_batch(batch_id, batch_size, daily_limit):
-    batch = ManualBatch.objects.get(pk=batch_id)
-    recover_stale(timezone.now(), manual_batch=batch.pk)
-    used, _ = process_campaign(batch.campaign_id, min(batch_size, 5), daily_limit, manual_batch=batch.pk)
-    return used

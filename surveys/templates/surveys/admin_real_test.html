@@ -1,7 +1,6 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
   <p><strong>{{ campaign.name }}</strong></p>
-  {% if address %}<p>Destinatario autorizado: <strong>{{ address }}</strong></p>{% endif %}
   <p>La prueba usa enlaces individuales, registra sus respuestas por separado y cuenta para el cupo diario compartido.</p>
   {% if reason %}
     <p class="errornote">{{ reason }}</p>
@@ -10,6 +9,8 @@
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="confirmation" value="{{ confirmation }}">
+      <p><label for="real-test-recipient">Correo autorizado para la prueba</label>
+        <input id="real-test-recipient" name="recipient" type="email" maxlength="254" required></p>
       <button type="submit" class="default">Confirmar y enviar una prueba real</button>
     </form>
   {% endif %}

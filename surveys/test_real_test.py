@@ -6,6 +6,7 @@ from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from django.core import mail
 from django.db import close_old_connections, connection
@@ -13,7 +14,9 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from .admin_delivery import process_admin_invitation
 from .audience import address_key, audience_rows, delivery_exclusion
+from .manual import create_manual_batch
 from .models import Campaign, DeliveryAttempt, Invitation, Preference, SendingBudget, Submission, Survey, SurveyOptOut
 from .models import TestMessage as SurveyTestMessage
 from .real_test import deliver_real_test
@@ -25,8 +28,7 @@ from .test_public_survey import TEST_STORAGES
 TEST_EMAIL = "pilot@example.test"
 
 
-@override_settings(STORAGES=TEST_STORAGES, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-                   SURVEYS_REAL_TEST_EMAIL=TEST_EMAIL)
+@override_settings(STORAGES=TEST_STORAGES, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class RealSurveyTestTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -56,7 +58,7 @@ class RealSurveyTestTests(TestCase):
     def confirm(self, url=None, **data):
         url = url or self.url
         proof = self.client.get(url).context["confirmation"]
-        return self.client.post(url, {"confirmation": proof, **data})
+        return self.client.post(url, {"confirmation": proof, "recipient": TEST_EMAIL, **data})
 
     def token(self):
         return urlsplit(re.search(r"https://gogota\.ar/encuestas/enlace/#\S+", mail.outbox[0].body)[0]).fragment
@@ -64,12 +66,13 @@ class RealSurveyTestTests(TestCase):
     def test_fixed_destination_and_single_confirmed_attempt_without_consent(self):
         self.campaign.body = "Café <script>alert(1)</script>"
         self.campaign.save(update_fields=["body"])
-        self.assertContains(self.client.get(self.url), TEST_EMAIL)
+        self.assertContains(self.client.get(self.url), "Correo autorizado para la prueba")
         self.assertContains(self.client.get(self.url), "Confirmar y enviar una prueba real")
         self.assertFalse(SurveyTestMessage.objects.exists())
         self.client.post(self.url, {})
         self.assertFalse(SurveyTestMessage.objects.exists())
-        self.confirm(email="someone-else@example.test")
+        self.confirm(recipient="someone-else@example.test")
+        self.assertFalse(SurveyTestMessage.objects.exists())
         self.confirm()
         self.transport.assert_called_once()
         message = mail.outbox[0]
@@ -91,6 +94,23 @@ class RealSurveyTestTests(TestCase):
         self.assertEqual(Preference.objects.count(), 1)  # Only the operator's pre-existing preference.
         self.campaign.refresh_from_db()
         self.assertEqual(self.campaign.status, Campaign.Status.DRAFT)
+
+    def test_manual_and_test_email_have_the_same_subject_and_content(self):
+        self.confirm()
+        recipient = account("regular-recipient")
+        Survey.objects.filter(pk=self.campaign.survey_id).update(status=Survey.Status.ACTIVE)
+        batch = create_manual_batch(uuid4(), self.actor, self.campaign.pk, [recipient.pk])
+        invitation = batch.selections.get().invitation
+        with patch("surveys.admin_delivery.send_bounded", side_effect=self.locmem_send):
+            self.assertEqual(process_admin_invitation(batch, invitation.pk, "pending", 6), "processed")
+        trial, ordinary = mail.outbox
+
+        def without_tokens(content):
+            return re.sub(r"(https://gogota\.ar/encuestas/(?:enlace|baja)/#)[A-Za-z0-9_-]{43}", r"\1TOKEN", content)
+
+        self.assertEqual(trial.subject, ordinary.subject)
+        self.assertEqual(without_tokens(trial.body), without_tokens(ordinary.body))
+        self.assertEqual(without_tokens(trial.alternatives[0].content), without_tokens(ordinary.alternatives[0].content))
 
     def test_same_links_work_without_login_and_test_response_is_separate(self):
         self.confirm()
@@ -139,9 +159,8 @@ class RealSurveyTestTests(TestCase):
                          "Dirección dada de baja de encuestas")
         next_campaign = Campaign.objects.create(survey=self.campaign.survey, name="Otra", subject="Otra", body="Otra")
         new_url = reverse("admin:surveys_real_test", args=[next_campaign.pk])
-        self.assertContains(self.client.get(new_url), "dirección de prueba está dada de baja")
         SendingBudget.objects.all().delete()
-        self.confirm(new_url)
+        self.assertContains(self.client.get(self.confirm(new_url).url), "dirección de prueba está dada de baja")
         self.transport.assert_called_once()
 
         browser.force_login(recipient)
@@ -162,9 +181,8 @@ class RealSurveyTestTests(TestCase):
         csrf_client.force_login(self.actor)
         proof = csrf_client.get(self.url).context["confirmation"]
         self.assertEqual(csrf_client.post(self.url, {"confirmation": proof}).status_code, 403)
-        with self.settings(SURVEYS_REAL_TEST_EMAIL="anyone@example.test"):
-            self.assertContains(self.client.get(self.url), "buzón autorizado")
-            self.confirm()
+        result = self.confirm(recipient="anyone@example.test")
+        self.assertContains(self.client.get(result.url), "Ingresá el correo autorizado")
         SendingBudget.objects.create(day=timezone.now().date(), count=1)
         self.confirm()
         self.transport.assert_not_called()
@@ -191,7 +209,6 @@ class RealSurveyTestTests(TestCase):
 
 
 @skipUnless(connection.vendor == "postgresql", "Requiere bloqueos de fila de PostgreSQL.")
-@override_settings(SURVEYS_REAL_TEST_EMAIL=TEST_EMAIL)
 class ConcurrentRealSurveyTest(TransactionTestCase):
     def test_two_confirmations_share_one_reservation_and_one_smtp_attempt(self):
         actor = account("operator", is_staff=True, is_superuser=True)
@@ -202,7 +219,7 @@ class ConcurrentRealSurveyTest(TransactionTestCase):
             close_old_connections()
             try:
                 barrier.wait(timeout=10)
-                return deliver_real_test(campaign.pk, actor)[0]
+                return deliver_real_test(campaign.pk, actor, TEST_EMAIL)[0]
             finally:
                 connection.close()
 

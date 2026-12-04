@@ -14,15 +14,16 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .audience import audience_rows
-from .admin_delivery import admin_delivery_config
+from .admin_delivery import admin_delivery_config, delivery_diagnostic
 from .manual_admin import ManualCampaignAdmin
 from .models import Answer, Campaign, DeliveryAttempt, Option, PublicSurvey, Question, Survey, SurveyOptOut
-from .real_test import deliver_real_test, test_address, test_availability
+from .real_test import deliver_real_test, test_availability
 from .reporting import csv_export, display_response, public_question_totals, report
-from .sending import enqueue, message_preview, survey_subject
+from .sending import message_preview, survey_subject
 
 
 class SuperuserAdmin(admin.ModelAdmin):
@@ -235,6 +236,7 @@ class CampaignAdmin(ManualCampaignAdmin, SuperuserAdmin):
         page = Paginator(free_text.order_by("-pk"), 25).get_page(request.GET.get("pagina"))
         attempts = dict(DeliveryAttempt.objects.filter(invitation__campaign=campaign).order_by()
                         .values_list("outcome").annotate(total=Count("pk")))
+        real_test = campaign.test_messages.filter(is_live=True).first()
         return TemplateResponse(request, "surveys/admin_console.html", {
             **self.admin_site.each_context(request), "title": campaign.name,
             "campaign": campaign, "eligible": eligible, "preview": message_preview(campaign),
@@ -243,12 +245,14 @@ class CampaignAdmin(ManualCampaignAdmin, SuperuserAdmin):
                 (answer.question.label, display_response(answer.text)) for answer in page
             ],
             "text_page": page,
-            "real_test": campaign.test_messages.filter(is_live=True).first(),
+            "real_test": real_test,
+            "real_test_reason": delivery_diagnostic(real_test.outcome, real_test.smtp_code) if real_test else "",
             "last_preview": campaign.test_messages.filter(is_live=False, claimed_at__isnull=False).order_by("-pk").first(),
             "manual_batches": campaign.manual_batches.order_by("-created_at")[:20] if campaign.mode == Campaign.Mode.MANUAL else (),
             "attempts": [(label, attempts[key]) for key, label in DeliveryAttempt.Outcome.choices if key in attempts],
         })
 
+    @method_decorator(sensitive_post_parameters("recipient"))
     @method_decorator(require_http_methods(["GET", "POST"]))
     def real_test(self, request, pk):
         campaign = self.campaign_for(pk)
@@ -262,16 +266,15 @@ class CampaignAdmin(ManualCampaignAdmin, SuperuserAdmin):
             if confirmed != payload:
                 self.message_user(request, "Volvé a abrir la confirmación de la prueba.", messages.ERROR)
             else:
-                sent, message = deliver_real_test(pk, request.user)
+                sent, message = deliver_real_test(pk, request.user, request.POST.get("recipient", ""))
                 self.message_user(request, message, messages.INFO if sent else messages.ERROR)
             return redirect("admin:surveys_console", pk=pk)
 
-        address = test_address()
         limit, configuration = admin_delivery_config()
-        reason = test_availability(campaign, address) or ("" if limit else configuration)
+        reason = test_availability(campaign) or ("" if limit else configuration)
         return TemplateResponse(request, "surveys/admin_real_test.html", {
             **self.admin_site.each_context(request), "title": "Enviar encuesta real de prueba",
-            "campaign": campaign, "address": address, "reason": reason,
+            "campaign": campaign, "reason": reason,
             "confirmation": signing.dumps(payload, salt=salt), "configuration": configuration,
         })
 
@@ -279,13 +282,9 @@ class CampaignAdmin(ManualCampaignAdmin, SuperuserAdmin):
     def operate(self, request, pk):
         campaign = self.campaign_for(pk)
         action = request.POST.get("action")
-        if action == "queue":
-            if enqueue(pk, timezone.now()):
-                self.message_user(request, "Campaña en cola. El procesador la tomará cuando corresponda.")
-            else:
-                self.message_user(request, "La encuesta debe estar activa y tener preguntas con opciones válidas.",
-                                  messages.ERROR)
-        elif action == "pause":
+        if campaign.mode != Campaign.Mode.MANUAL:
+            raise Http404
+        if action == "pause":
             Campaign.objects.filter(pk=pk, status=Campaign.Status.QUEUED).update(status=Campaign.Status.PAUSED)
         elif action == "resume":
             Campaign.objects.filter(pk=pk, status=Campaign.Status.PAUSED).update(status=Campaign.Status.QUEUED)

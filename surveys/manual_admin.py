@@ -15,7 +15,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from . import smtp_dispatch
-from .admin_delivery import admin_delivery_config, process_admin_invitation
+from .admin_delivery import admin_delivery_config, delivery_diagnostic, process_admin_invitation
 from .manual import (
     create_manual_batch, history_facts, invitation_history, invitation_state, manual_batch_summary,
     manual_campaign_exclusion, manual_facts, preview_exclusion, selectable_campaigns, selection_rows,
@@ -45,11 +45,13 @@ def batch_progress(batch):
         invitation = row.invitation
         action, version = "", ""
         status = row.get_outcome_display()
+        reason = row.reason or delivery_diagnostic(row.attempt_outcome, row.attempt_code)
         if invitation:
             status = invitation_state(invitation)
             version = invitation_version(invitation)
             if invitation.status == Invitation.Status.SENDING and invitation.claimed_at < now - CLAIM_LIFETIME:
                 status = "Intento interrumpido, aceptación sin confirmar"
+                reason = "El intento anterior quedó interrumpido. Registralo antes de continuar."
                 action = "recover"
                 totals["Aún en cola"] -= 1
                 totals["Pendientes de revisión"] += 1
@@ -61,7 +63,7 @@ def batch_progress(batch):
         elif row.outcome == "queued":
             status = "Registro de invitación eliminado"
         rows.append({"id": str(row.pk), "selection": row, "status": status, "action": action, "version": version,
-                     "reason": row.reason})
+                     "reason": reason})
     return rows, totals
 
 
