@@ -1,6 +1,6 @@
 import re
 import secrets
-from functools import wraps
+from functools import partial, wraps
 from hmac import compare_digest
 
 from allauth.account.models import EmailAddress
@@ -23,14 +23,17 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 LINK_STATES = (Invitation.Status.ACCEPTED, Invitation.Status.SENDING, Invitation.Status.UNKNOWN)
 
 
-def private_view(view):
+def private_view(view=None, *, referrer_policy="no-referrer"):
+    if view is None:
+        return partial(private_view, referrer_policy=referrer_policy)
+
     @wraps(view)
     @never_cache
     @sensitive_post_parameters()
     @require_http_methods(["GET", "HEAD", "POST"])
     def wrapped(request, *args, **kwargs):
         response = view(request, *args, **kwargs)
-        response["Referrer-Policy"] = "no-referrer"
+        response["Referrer-Policy"] = referrer_policy
         response["X-Robots-Tag"] = "noindex, nofollow"
         return response
     return wrapped

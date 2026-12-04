@@ -1,0 +1,9 @@
+{% extends "surveys/base.html" %}
+{% block referrer_policy %}same-origin{% endblock %}
+{% block title %}{{ survey.title }} · Gota{% endblock %}
+{% block content %}
+  <h1>{{ survey.title }}</h1>
+  {{ survey.introduction|linebreaks }}
+  <p>Podés responder sin cuenta. Usamos una cookie temporal para evitar respuestas repetidas. Evitá incluir nombres, correos, teléfonos u otros datos personales en el campo de texto.</p>
+  {% include "surveys/response_fields.html" %}
+{% endblock %}

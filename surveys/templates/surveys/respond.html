@@ -4,19 +4,5 @@
   <h1>{{ survey.title }}</h1>
   {{ survey.introduction|linebreaks }}
   <p>Responder es voluntario. Gota usa tu enlace individual para evitar duplicados y guarda las respuestas por separado de los datos de envío. La invitación permite vincular tu respuesta con tu cuenta. Evitá incluir datos personales en las respuestas libres.</p>
-  <form method="post">
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {{ form.flow }}
-    {{ form.flow.errors }}
-    {% for field in form.visible_fields %}
-      <fieldset>
-        <legend id="{{ field.name }}_label">{{ forloop.counter }}. {{ field.label }}{% if not field.field.required %} (opcional){% endif %}</legend>
-        {{ field.errors }}
-        {% if field.field.widget.input_type == "checkbox" %}<p>Podés elegir más de una opción.</p>{% endif %}
-        {{ field }}
-      </fieldset>
-    {% endfor %}
-    <button type="submit">Guardar respuesta</button>
-  </form>
+  {% include "surveys/response_fields.html" %}
 {% endblock %}

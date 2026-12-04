@@ -38,6 +38,16 @@
       </dl>
     </section>
 
+    <section class="module" aria-labelledby="respuestas-encuestas">
+      <h2 id="respuestas-encuestas">Respuestas de encuestas por canal</h2>
+      <dl>
+        <dt>Enlace público</dt><dd>{{ survey_totals.public }}</dd>
+        <dt>Invitación por correo</dt><dd>{{ survey_totals.email }}</dd>
+      </dl>
+      <p>El período usa la fecha en que se guardó cada respuesta.</p>
+      <p><a href="{% url 'admin:surveys_publicsurvey_changelist' %}">Ver resultados del enlace público</a></p>
+    </section>
+
     <section class="module" aria-labelledby="cohortes">
       <h2 id="cohortes">Activación y retención observadas por cohorte de alta</h2>
       <p>D0 es la fecha de alta. Cada celda muestra usuarios con alguna acción durante la ventana sobre usuarios que tuvieron todos los días de esa ventana disponibles al corte. Cada ventana incluye las cuentas elegibles aunque no se hayan activado. El día en curso no cuenta para completar una ventana.</p>

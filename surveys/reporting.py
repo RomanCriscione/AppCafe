@@ -15,6 +15,16 @@ def display_response(text):
     return EMAIL_IN_TEXT.sub("[correo omitido]", text)
 
 
+def public_question_totals(channel):
+    answers = Answer.objects.filter(submission__public_survey=channel).order_by()
+    questions = dict(answers.values_list("question_id").annotate(total=Count("pk")))
+    options = dict(answers.filter(options__isnull=False).values_list("options").annotate(total=Count("pk")))
+    return [
+        (question, questions.get(question.pk, 0), [(option, options.get(option.pk, 0)) for option in question.options.all()])
+        for question in channel.survey.questions.prefetch_related("options")
+    ]
+
+
 def report(campaign):
     status = Counter({
         row["status"]: row["count"]

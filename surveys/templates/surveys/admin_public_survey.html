@@ -1,0 +1,28 @@
+{% extends "admin/change_form.html" %}
+{% block after_related_objects %}
+  {{ block.super }}
+  <section class="module">
+    <h2>Resultados del enlace público</h2>
+    <p><a href="{% url 'public_survey' %}">Abrir encuesta pública</a></p>
+    <p><strong>{{ public_total }}</strong> respuestas en este canal.</p>
+    <table>
+      <thead><tr><th scope="col">Pregunta u opción</th><th scope="col">Respuestas</th></tr></thead>
+      <tbody>
+        {% for question, count, options in public_questions %}
+          <tr><th scope="row">{{ question.position }}. {{ question.label }}</th><td>{{ count }}</td></tr>
+          {% for option, total in options %}
+            <tr><th scope="row">{{ option.label }}</th><td>{{ total }}</td></tr>
+          {% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% if public_texts %}
+    <section class="module">
+      <h2>Respuestas libres del enlace público</h2>
+      {% for question, answer in public_texts %}<div><h3>{{ question }}</h3>{{ answer|linebreaks }}</div>{% endfor %}
+      {% if text_page.has_previous %}<a href="?pagina={{ text_page.previous_page_number }}">Anterior</a>{% endif %}
+      {% if text_page.has_next %}<a href="?pagina={{ text_page.next_page_number }}">Siguiente</a>{% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

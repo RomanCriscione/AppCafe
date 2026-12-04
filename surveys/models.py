@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
+from django.utils.functional import cached_property
 
 
 class Survey(models.Model):
@@ -26,6 +27,10 @@ class Survey(models.Model):
 
     def __str__(self):
         return self.title
+
+    @cached_property
+    def questions_locked(self):
+        return self.frozen_at is not None or Submission.objects.filter(public_survey__survey_id=self.pk).exists()
 
 
 class Question(models.Model):
@@ -121,15 +126,39 @@ class Campaign(models.Model):
         return self.name
 
 
+class PublicSurvey(models.Model):
+    survey = models.OneToOneField(Survey, on_delete=models.PROTECT, related_name="public_channel")
+    slug = models.SlugField(max_length=32, unique=True)
+    is_open = models.BooleanField("Aceptar respuestas públicas", default=False)
+
+    class Meta:
+        verbose_name = "encuesta pública"
+        verbose_name_plural = "encuestas públicas"
+
+    def __str__(self):
+        return self.survey.title
+
+
 class Submission(models.Model):
     class Segment(models.TextChoices):
         ACTIVE = "active", "Con actividad observada"
         UNOBSERVED = "unobserved", "Sin actividad observada"
 
-    campaign = models.ForeignKey(Campaign, on_delete=models.PROTECT, related_name="submissions")
-    segment = models.CharField(max_length=12, choices=Segment.choices)
+    campaign = models.ForeignKey(Campaign, on_delete=models.PROTECT, related_name="submissions", null=True, blank=True)
+    public_survey = models.ForeignKey(
+        PublicSurvey, on_delete=models.PROTECT, related_name="submissions", null=True, blank=True,
+    )
+    segment = models.CharField(max_length=12, choices=Segment.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            condition=(models.Q(campaign__isnull=False, public_survey__isnull=True)
+                       | models.Q(campaign__isnull=True, public_survey__isnull=False, segment="")),
+            name="surveys_submission_has_one_channel",
+        )]
+        indexes = [models.Index(fields=("created_at",), name="surveys_submission_date_idx")]
 
 
 class Answer(models.Model):

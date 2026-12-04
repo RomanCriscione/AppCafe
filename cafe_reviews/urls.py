@@ -12,6 +12,7 @@ from cafe_reviews.sitemaps import sitemaps
 from rest_framework.routers import DefaultRouter
 from reviews.api import CafeViewSet
 from gota_stats.admin import urlpatterns as gota_stats_urls
+from surveys.public_views import public_survey
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -26,6 +27,7 @@ admin.site.index_template = "gota_stats/admin_index.html"
 urlpatterns = [
     path("admin/estadisticas/", include((gota_stats_urls, "gota_stats"))),
     path("admin/", admin.site.urls),
+    path("encuesta/", public_survey, name="public_survey"),
     path("encuestas/", include("surveys.urls")),
 
     # auth

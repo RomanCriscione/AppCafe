@@ -4,10 +4,12 @@ from django import forms
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.db.models import Count
 from django.template.response import TemplateResponse
 from django.urls import path
 from django.utils import timezone
 from django.views.decorators.http import require_safe
+from surveys.models import Submission
 
 from .exports import EXPORTS, MAX_EXPORT_BYTES, MAX_EXPORT_ROWS, ExportLimitExceeded, csv_download, rate
 from .metrics import (
@@ -83,6 +85,9 @@ def dashboard(request):
     cohorts = cohort_totals(period)
     rolling = engagement(period, monthly, cohorts, include_rolling=True)
     locations = location_totals(now)
+    survey_totals = Submission.objects.filter(created_at__gte=period.start, created_at__lt=period.end).aggregate(
+        public=Count("public_survey"), email=Count("campaign"),
+    )
     summary_keys = {
         "altas", "resenas", "huellas", "listas", "likes", "check_ins_validos", "desbloqueos",
         "cupones_emitidos", "cupones_usados", "cupones_vencidos",
@@ -92,6 +97,7 @@ def dashboard(request):
         "export_form": DateRangeForm(None, now, prefix="csv", max_months=EXPORT_MONTHS,
                                      initial={"desde": period.first, "hasta": period.last}),
         "period": period,
+        "survey_totals": survey_totals,
         "accounts": REGISTRATIONS.records().filter(date_joined__lt=period.end).count(),
         "rolling": rolling.items(),
         "period_totals": [

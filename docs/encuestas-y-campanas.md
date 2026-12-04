@@ -18,6 +18,14 @@
 
 Desde **Mi cuenta → Encuestas de Gota**, los usuarios pueden autorizar invitaciones para su dirección verificada o retirar la autorización. Una dirección nueva necesita un consentimiento nuevo. Se excluyen cuentas inactivas, administrativas, con direcciones inválidas, sin dirección verificada o sin consentimiento vigente. Si varias cuentas elegibles comparten dirección, la campaña conserva una sola invitación.
 
+### Enlace público
+
+- `/encuesta/` usa las cinco preguntas de **Ayudanos a mejorar Gota**. La migración `0004_public_survey` abre este canal y conserva el estado actual de la encuesta y la campaña de correo. Para cerrar o reabrir el enlace, editá **Encuestas y campañas → Encuestas públicas → Ayudanos a mejorar Gota → Aceptar respuestas públicas**. Después de la primera respuesta pública, Admin protege las preguntas y sus opciones para conservar la interpretación de las respuestas.
+- Se puede responder sin sesión ni cuenta. El formulario no pide datos personales. La quinta pregunta es de texto libre y opcional e indica que se evite incluir datos personales. Se registra el canal público, sin guardar una cuenta, una invitación, un segmento de actividad, la dirección IP ni el identificador del navegador en la respuesta.
+- Una cookie firmada de siete días y una marca técnica con vencimiento de siete días desde el envío limitan las repeticiones del mismo navegador. Recargar o repetir la misma solicitud no duplica una respuesta. El contador de intentos admite 90 POST por minuto por dirección de red observada por Django. La base conserva solamente claves derivadas y los contadores de red caducan a los dos minutos. El mantenimiento existente limpia las marcas vencidas. El límite puede afectar a redes compartidas. Una persona puede responder desde otro navegador o después de borrar la cookie.
+- **Estadísticas de Gota** muestra las respuestas de enlace público y las de invitación por correo en el período filtrado según su fecha de envío del formulario. **Encuestas públicas** muestra el detalle acumulado de preguntas y opciones. El enlace se puede compartir en Instagram o por otros medios. Su canal indica que la respuesta llegó por el enlace público, sin atribuirla a una red social concreta. Los resultados de campañas por correo conservan su propio denominador y sus exportaciones.
+- Si ya se recibieron respuestas públicas, para retirar el formulario cerrá el canal y conservá el esquema. La reversión de la migración queda bloqueada para evitar perder respuestas.
+
 ### Lotes manuales desde Admin
 
 1. Creá o revisá la encuesta y sus opciones en **Encuestas y campañas**. Activala cuando esté lista. Usá una campaña en borrador o una campaña manual existente para esa encuesta. Si ya encolaste la audiencia completa para una campaña, creá otra para los lotes manuales. La encuesta inicial y su campaña siguen en borrador hasta que un superusuario intervenga.

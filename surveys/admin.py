@@ -17,8 +17,8 @@ from django.views.decorators.http import require_POST, require_safe
 
 from .audience import audience_rows, valid_email
 from .manual_admin import ManualCampaignAdmin
-from .models import Answer, Campaign, DeliveryAttempt, Option, Question, Survey, TestMessage
-from .reporting import csv_export, display_response, report
+from .models import Answer, Campaign, DeliveryAttempt, Option, PublicSurvey, Question, Survey, TestMessage
+from .reporting import csv_export, display_response, public_question_totals, report
 from .sending import enqueue, message_preview
 
 
@@ -39,13 +39,40 @@ class SuperuserAdmin(admin.ModelAdmin):
         return False
 
 
+@admin.register(PublicSurvey)
+class PublicSurveyAdmin(SuperuserAdmin):
+    list_display = ("survey", "is_open")
+    list_select_related = ("survey",)
+    fields = ("survey", "is_open")
+    readonly_fields = ("survey",)
+    change_form_template = "surveys/admin_public_survey.html"
+
+    def has_add_permission(self, request):
+        return False
+
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        if request.method == "GET" and request.user.is_superuser:
+            channel = self.get_object(request, unquote(object_id))
+            if channel:
+                text_answers = Answer.objects.filter(submission__public_survey=channel).exclude(text="")
+                page = Paginator(text_answers.select_related("question").order_by("-pk"), 25).get_page(
+                    request.GET.get("pagina"),
+                )
+                extra_context = {
+                    **(extra_context or {}), "public_total": channel.submissions.count(),
+                    "public_questions": public_question_totals(channel), "text_page": page,
+                    "public_texts": [(answer.question.label, display_response(answer.text)) for answer in page],
+                }
+        return super().change_view(request, object_id, form_url, extra_context)
+
+
 class QuestionInline(admin.TabularInline):
     model = Question
     extra = 0
     show_change_link = True
 
     def has_change_permission(self, request, obj=None):
-        return request.user.is_superuser and (obj is None or obj.frozen_at is None)
+        return request.user.is_superuser and (obj is None or not obj.questions_locked)
 
     has_add_permission = has_change_permission
     has_delete_permission = has_change_permission
@@ -83,7 +110,7 @@ class OptionInline(admin.TabularInline):
     extra = 0
 
     def has_change_permission(self, request, obj=None):
-        return request.user.is_superuser and obj is not None and obj.survey.frozen_at is None
+        return request.user.is_superuser and obj is not None and not obj.survey.questions_locked
 
     has_add_permission = has_change_permission
     has_delete_permission = has_change_permission
@@ -100,7 +127,7 @@ class QuestionAdmin(SuperuserAdmin):
     inlines = (OptionInline,)
 
     def has_change_permission(self, request, obj=None):
-        return request.user.is_superuser and (obj is None or obj.survey.frozen_at is None)
+        return request.user.is_superuser and (obj is None or not obj.survey.questions_locked)
 
     def has_add_permission(self, request):
         # Questions are created from their survey. This also prevents moving
