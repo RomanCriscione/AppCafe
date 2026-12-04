@@ -164,7 +164,7 @@ class ConcurrentAdminDeliveryTests(TransactionTestCase):
             client.force_login(actor)
         entered, released = Event(), Event()
 
-        def slow_transport(*args):
+        def slow_transport(*args, **kwargs):
             self.assertFalse(connection.in_atomic_block)
             entered.set()
             if not released.wait(10):

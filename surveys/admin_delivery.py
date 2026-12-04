@@ -10,7 +10,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from . import smtp_dispatch
 from .models import DeliveryAttempt
-from .sending import claim_invitation, finish_attempt, message_preview, recover_stale_invitations
+from .sending import claim_invitation, finish_attempt, recover_stale_invitations, survey_email
 
 
 MIN_WORKER_TIMEOUT = 20
@@ -33,10 +33,10 @@ def admin_delivery_config():
 
 
 @sensitive_variables()
-def send_bounded(subject, body, email, message_key):
+def send_bounded(subject, body, email, message_key, *, html=None):
     # Keep the recipient and token off the command line and discard child diagnostics.
     unknown = DeliveryAttempt.Outcome.UNKNOWN, None
-    payload = json.dumps({"subject": subject, "body": body, "email": email, "message_key": str(message_key)})
+    payload = json.dumps({"subject": subject, "body": body, "email": email, "message_key": str(message_key), "html": html})
     try:
         completed = subprocess.run(
             [sys.executable, "-m", "surveys.smtp_dispatch"], input=payload, encoding="utf-8",
@@ -46,6 +46,8 @@ def send_bounded(subject, body, email, message_key):
     except (subprocess.SubprocessError, OSError, ValueError, TypeError):
         return unknown
     if outcome == DeliveryAttempt.Outcome.ACCEPTED and code is None:
+        return outcome, code
+    if outcome == DeliveryAttempt.Outcome.FAILED and code is None:
         return outcome, code
     if type(code) is int and (
         (outcome == DeliveryAttempt.Outcome.TEMPORARY and 400 <= code < 500)
@@ -85,9 +87,8 @@ def process_admin_invitation(batch, invitation_id, version, limit):
     if not claim:
         return "skipped"
     invitation, attempt, token = claim
-    campaign = invitation.campaign
-    outcome, code = send_bounded(campaign.subject, message_preview(campaign, token), invitation.user.email,
-                                 attempt.message_key)
+    subject, body, html = survey_email(invitation.campaign, token)
+    outcome, code = send_bounded(subject, body, invitation.recipient_email, attempt.message_key, html=html)
     try:
         with admin_delivery_transaction():
             finish_attempt(invitation, attempt, outcome, code, timezone.now())

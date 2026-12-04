@@ -2,10 +2,9 @@ from uuid import UUID
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.utils import timezone
 
 from surveys.models import ManualBatch
-from surveys.sending import process_manual_batch, process_queue, process_test, recover_stale
+from surveys.sending import process_manual_batch, process_queue
 
 
 class Command(BaseCommand):
@@ -17,11 +16,14 @@ class Command(BaseCommand):
         parser.add_argument("--daily-limit", type=int, help="Presupuesto diario UTC disponible para encuestas, de 1 a 200.")
         scope = parser.add_mutually_exclusive_group()
         scope.add_argument("--manual-batch", type=UUID, help="Procesa únicamente el lote manual indicado.")
-        scope.add_argument("--test-only", action="store_true", help="Procesa un correo de prueba sin tocar campañas.")
+        scope.add_argument("--test-only", action="store_true", help="Indica que la prueba real ahora se procesa desde Admin.")
 
     def handle(self, *args, **options):
         if not options["send"]:
             self.stdout.write("Modo seguro. Sin --send no se solicitan correos.")
+            return
+        if options["test_only"]:
+            self.stdout.write("Los correos de vista previa no se envían. Usá Enviar encuesta real de prueba en Admin.")
             return
         batch, daily = options["batch_size"], options["daily_limit"]
         if not 1 <= batch <= 25 or daily is None or not 1 <= daily <= 200:
@@ -39,10 +41,6 @@ class Command(BaseCommand):
                 count = process_manual_batch(options["manual_batch"], batch, daily)
             except ManualBatch.DoesNotExist as exc:
                 raise CommandError("El lote manual indicado no existe.") from exc
-        elif options.get("test_only"):
-            now = timezone.now()
-            recover_stale(now, test_only=True)
-            count = int(process_test(now, daily))
         else:
             count = process_queue(batch, daily)
         self.stdout.write(f"Registros procesados o revisados en el lote: {count}")

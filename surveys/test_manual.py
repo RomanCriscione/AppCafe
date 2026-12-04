@@ -278,7 +278,8 @@ class ManualSurveyTests(TestCase):
         self.assertIsNone(TestMessage.objects.get().claimed_at)
         self.assertFalse(bulk.invitations.exists())
         call_command("process_survey_mail", "--send", "--test-only", "--daily-limit=3", stdout=io.StringIO())
-        self.assertEqual(mail.outbox[-1].to, [self.admin.email])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIsNone(TestMessage.objects.get().claimed_at)
         call_command("process_survey_mail", "--send", "--daily-limit=3", stdout=io.StringIO())
         self.assertEqual(second.selections.get().invitation.status, Invitation.Status.PENDING)
 

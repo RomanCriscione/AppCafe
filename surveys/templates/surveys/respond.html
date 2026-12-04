@@ -3,6 +3,7 @@
 {% block content %}
   <h1>{{ survey.title }}</h1>
   {{ survey.introduction|linebreaks }}
-  <p>Responder es voluntario. Gota usa tu enlace individual para evitar duplicados y guarda las respuestas por separado de los datos de envío. La invitación permite vincular tu respuesta con tu cuenta. Evitá incluir datos personales en las respuestas libres.</p>
+  {% if is_test %}<p>Esta respuesta se guarda como prueba y queda fuera de los resultados de la campaña. Evitá incluir datos personales en las respuestas libres.</p>
+  {% else %}<p>Responder es voluntario. Gota usa tu enlace individual para evitar duplicados y guarda las respuestas por separado de los datos de envío. La invitación permite vincular tu respuesta con tu cuenta. Evitá incluir datos personales en las respuestas libres.</p>{% endif %}
   {% include "surveys/response_fields.html" %}
 {% endblock %}

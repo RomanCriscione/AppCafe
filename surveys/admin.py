@@ -3,6 +3,7 @@ from functools import wraps
 from django.contrib import admin, messages
 from django.contrib.admin.utils import unquote
 from django.core.exceptions import PermissionDenied
+from django.core import signing
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count
@@ -13,13 +14,15 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .audience import audience_rows, valid_email
+from .audience import audience_rows
+from .admin_delivery import admin_delivery_config
 from .manual_admin import ManualCampaignAdmin
-from .models import Answer, Campaign, DeliveryAttempt, Option, PublicSurvey, Question, Survey, TestMessage
+from .models import Answer, Campaign, DeliveryAttempt, Option, PublicSurvey, Question, Survey, SurveyOptOut
+from .real_test import deliver_real_test, test_address, test_availability
 from .reporting import csv_export, display_response, public_question_totals, report
-from .sending import enqueue, message_preview
+from .sending import enqueue, message_preview, survey_subject
 
 
 class SuperuserAdmin(admin.ModelAdmin):
@@ -36,6 +39,21 @@ class SuperuserAdmin(admin.ModelAdmin):
         return request.user.is_superuser
 
     def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SurveyOptOut)
+class SurveyOptOutAdmin(SuperuserAdmin):
+    list_display = ("email", "blocked", "unsubscribed_at", "resubscribed_at")
+    list_filter = ("blocked",)
+    ordering = ("-unsubscribed_at",)
+    fields = ("email", "address_digest", "blocked", "unsubscribed_at", "resubscribed_at")
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False
 
 
@@ -192,6 +210,8 @@ class CampaignAdmin(ManualCampaignAdmin, SuperuserAdmin):
                  transaction.non_atomic_requests(protect(self.send_manual_invitation)),
                  name="surveys_manual_send"),
             path("<int:pk>/operacion/", protect(self.console), name="surveys_console"),
+            path("<int:pk>/prueba-real/", transaction.non_atomic_requests(protect(self.real_test)),
+                 name="surveys_real_test"),
             path("<int:pk>/accion/", protect(self.operate), name="surveys_operate"),
             path("<int:pk>/resultados.csv", protect(self.download), name="surveys_results_csv"),
         ]
@@ -218,13 +238,41 @@ class CampaignAdmin(ManualCampaignAdmin, SuperuserAdmin):
         return TemplateResponse(request, "surveys/admin_console.html", {
             **self.admin_site.each_context(request), "title": campaign.name,
             "campaign": campaign, "eligible": eligible, "preview": message_preview(campaign),
+            "preview_subject": survey_subject(campaign),
             "totals": totals, "segments": segments, "questions": questions, "texts": [
                 (answer.question.label, display_response(answer.text)) for answer in page
             ],
             "text_page": page,
-            "last_test": campaign.test_messages.order_by("-pk").first(),
+            "real_test": campaign.test_messages.filter(is_live=True).first(),
+            "last_preview": campaign.test_messages.filter(is_live=False, claimed_at__isnull=False).order_by("-pk").first(),
             "manual_batches": campaign.manual_batches.order_by("-created_at")[:20] if campaign.mode == Campaign.Mode.MANUAL else (),
             "attempts": [(label, attempts[key]) for key, label in DeliveryAttempt.Outcome.choices if key in attempts],
+        })
+
+    @method_decorator(require_http_methods(["GET", "POST"]))
+    def real_test(self, request, pk):
+        campaign = self.campaign_for(pk)
+        payload = {"campaign": pk, "actor": request.user.pk}
+        salt = "surveys.real-test.confirmation"
+        if request.method == "POST":
+            try:
+                confirmed = signing.loads(request.POST.get("confirmation", ""), salt=salt, max_age=900)
+            except signing.BadSignature:
+                confirmed = None
+            if confirmed != payload:
+                self.message_user(request, "Volvé a abrir la confirmación de la prueba.", messages.ERROR)
+            else:
+                sent, message = deliver_real_test(pk, request.user)
+                self.message_user(request, message, messages.INFO if sent else messages.ERROR)
+            return redirect("admin:surveys_console", pk=pk)
+
+        address = test_address()
+        limit, configuration = admin_delivery_config()
+        reason = test_availability(campaign, address) or ("" if limit else configuration)
+        return TemplateResponse(request, "surveys/admin_real_test.html", {
+            **self.admin_site.each_context(request), "title": "Enviar encuesta real de prueba",
+            "campaign": campaign, "address": address, "reason": reason,
+            "confirmation": signing.dumps(payload, salt=salt), "configuration": configuration,
         })
 
     @method_decorator(require_POST)
@@ -241,12 +289,6 @@ class CampaignAdmin(ManualCampaignAdmin, SuperuserAdmin):
             Campaign.objects.filter(pk=pk, status=Campaign.Status.QUEUED).update(status=Campaign.Status.PAUSED)
         elif action == "resume":
             Campaign.objects.filter(pk=pk, status=Campaign.Status.PAUSED).update(status=Campaign.Status.QUEUED)
-        elif action == "test":
-            if not valid_email(request.user.email):
-                self.message_user(request, "Tu cuenta debe tener una dirección de correo válida.", messages.ERROR)
-            else:
-                TestMessage.objects.get_or_create(campaign=campaign, requested_by=request.user, claimed_at=None)
-                self.message_user(request, "Correo de prueba en cola para la cuenta de administración actual.")
         else:
             raise Http404
         return redirect("admin:surveys_console", pk=pk)

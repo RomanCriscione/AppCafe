@@ -17,16 +17,17 @@
   <p><strong>{{ eligible }}</strong> destinatarios elegibles{% if not campaign.audience_ready_at %} en la vista previa. La audiencia se prepara cuando corre el procesador.{% endif %}</p>
   <section class="module">
     <h2>Vista previa del correo</h2>
-    <p><strong>{{ campaign.subject }}</strong></p>
+    <p><strong>{{ preview_subject }}</strong></p>
     {{ preview|linebreaks }}
     <form method="post" action="{% url 'admin:surveys_operate' campaign.pk %}">
       {% csrf_token %}
-      <button name="action" value="test">Encolar correo de prueba para mi cuenta</button>
       {% if campaign.status == "draft" %}<button name="action" value="queue">Programar audiencia completa</button>{% endif %}
       {% if campaign.status == "queued" %}<button name="action" value="pause">Pausar</button>{% endif %}
       {% if campaign.status == "paused" %}<button name="action" value="resume">Reanudar</button>{% endif %}
     </form>
-    {% if last_test %}<p>Última prueba: {{ last_test.get_outcome_display|default:"Pendiente" }}.</p>{% endif %}
+    <p><a href="{% url 'admin:surveys_real_test' campaign.pk %}">Enviar encuesta real de prueba</a></p>
+    {% if real_test %}<p>Prueba real: {{ real_test.get_outcome_display }}{% if real_test.smtp_code %} (SMTP {{ real_test.smtp_code }}){% endif %}.{% if real_test.submission %} Respondida.{% endif %}</p>{% endif %}
+    {% if last_preview %}<p>Última vista previa enviada: {{ last_preview.get_outcome_display }}.</p>{% endif %}
   </section>
   <section class="module">
     <h2>Progreso</h2>

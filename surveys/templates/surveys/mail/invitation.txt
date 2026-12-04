@@ -1,0 +1,16 @@
+{% autoescape off %}Tu opinión nos ayuda a mejorar Gota
+
+{{ message }}
+
+Responder encuesta
+{{ response_url }}
+
+Si preferís no recibir más invitaciones a encuestas, podés darte de baja cuando quieras.
+
+No quiero recibir más encuestas de Gota
+{{ unsubscribe_url }}
+
+Política de privacidad: {{ privacy_url }}
+
+Equipo de Gota
+{% endautoescape %}

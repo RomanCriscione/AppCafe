@@ -5,13 +5,14 @@ from datetime import timedelta
 from itertools import islice
 
 from django.conf import settings
-from django.core.mail import EmailMessage, get_connection
+from django.core.mail import EmailMessage, EmailMultiAlternatives, get_connection
 from django.db import transaction
+from django.template.loader import render_to_string
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
-from .audience import audience_rows, delivery_exclusion, valid_email
+from .audience import active_opt_outs, audience_rows, delivery_exclusion
 from .models import Campaign, DeliveryAttempt, Invitation, ManualBatch, ManualSelection, SendingBudget, Survey, TestMessage
 
 PUBLIC_ORIGIN = "https://gogota.ar"
@@ -33,6 +34,20 @@ def message_preview(campaign, token=None, *, origin=PUBLIC_ORIGIN):
         f"Dejar de recibir invitaciones a encuestas: {links[1]}\n"
         f"Política de privacidad: {origin}{reverse('privacy_policy')}\n\nEquipo de Gota"
     )
+
+
+def survey_subject(campaign):
+    return ("Gota ☕ Queremos conocer tu experiencia" if campaign.subject == "Ayudanos a mejorar Gota"
+            else campaign.subject)
+
+
+def survey_email(campaign, token):
+    links = {name: f"{PUBLIC_ORIGIN}{reverse(route)}#{token}" for name, route in (
+        ("response_url", "surveys:entry"), ("unsubscribe_url", "surveys:unsubscribe"),
+    )}
+    context = {**links, "message": campaign.body.strip(), "privacy_url": PUBLIC_ORIGIN + reverse("privacy_policy")}
+    return (survey_subject(campaign), render_to_string("surveys/mail/invitation.txt", context),
+            render_to_string("surveys/mail/invitation.html", context))
 
 
 def freeze_survey(survey, now):
@@ -88,12 +103,18 @@ def reserve_budget(now, daily_limit):
     return True
 
 
-def send_message(subject, body, email, *, message_key=None, timeout=15):
+def send_message(subject, body, email, *, message_key=None, timeout=15, html=None):
+    if html is not None and active_opt_outs(email).exists():
+        return DeliveryAttempt.Outcome.FAILED, None
     try:
         connection = get_connection(timeout=timeout, fail_silently=False)
         headers = {"Message-ID": f"<{message_key}@gogota.ar>"} if message_key else None
-        sent = EmailMessage(subject, body, settings.DEFAULT_FROM_EMAIL, [email.strip()],
-                            connection=connection, headers=headers).send(fail_silently=False)
+        message_class = EmailMessage if html is None else EmailMultiAlternatives
+        message = message_class(subject, body, settings.DEFAULT_FROM_EMAIL, [email.strip()],
+                                connection=connection, headers=headers)
+        if html is not None:
+            message.attach_alternative(html, "text/html")
+        sent = message.send(fail_silently=False)
     except smtplib.SMTPRecipientsRefused as exc:
         code = next(iter(exc.recipients.values()))[0] if exc.recipients else None
     except (
@@ -156,7 +177,8 @@ def claim_invitation(campaign_id, now, daily_limit, *, manual_batch=None, target
         invitation.expires_at = now + timedelta(days=campaign.expires_days)
         invitation.claimed_at = now
         invitation.status = Invitation.Status.SENDING
-        invitation.save(update_fields=["token_digest", "expires_at", "claimed_at", "status"])
+        invitation.recipient_email = invitation.user.email.strip()
+        invitation.save(update_fields=["token_digest", "expires_at", "claimed_at", "status", "recipient_email"])
         attempt = DeliveryAttempt.objects.create(invitation=invitation, requested_at=now)
         return invitation, attempt, token
 
@@ -187,9 +209,8 @@ def finish_attempt(invitation, attempt, outcome, code, now):
         current.save(update_fields=["status", "accepted_at", "token_digest", "available_at"])
 
 
-def recover_stale(now, *, manual_batch=None, test_only=False):
-    if not test_only:
-        recover_stale_invitations(now, manual_batch=manual_batch)
+def recover_stale(now, *, manual_batch=None):
+    recover_stale_invitations(now, manual_batch=manual_batch)
     if manual_batch is None:
         TestMessage.objects.filter(
             outcome=DeliveryAttempt.Outcome.REQUESTED, claimed_at__lt=now - CLAIM_LIFETIME,
@@ -211,26 +232,6 @@ def recover_stale_invitations(now, *, manual_batch):
         return ids
 
 
-def process_test(now, daily_limit):
-    with transaction.atomic():
-        test = TestMessage.objects.select_for_update().filter(claimed_at__isnull=True).order_by("pk").first()
-        if test is None:
-            return False
-        user = test.requested_by
-        if not user.is_active or not user.is_staff or not user.is_superuser or not valid_email(user.email):
-            test.claimed_at, test.outcome = now, DeliveryAttempt.Outcome.FAILED
-            test.save(update_fields=["claimed_at", "outcome"])
-            return True
-        if not reserve_budget(now, daily_limit):
-            return False
-        test.claimed_at, test.outcome = now, DeliveryAttempt.Outcome.REQUESTED
-        test.save(update_fields=["claimed_at", "outcome"])
-    campaign = test.campaign
-    outcome, _ = send_message(f"[Prueba Gota] {campaign.subject}", message_preview(campaign), user.email)
-    TestMessage.objects.filter(pk=test.pk, outcome=DeliveryAttempt.Outcome.REQUESTED).update(outcome=outcome)
-    return True
-
-
 def process_queue(batch_size, daily_limit):
     now = timezone.now()
     recover_stale(now)
@@ -238,7 +239,7 @@ def process_queue(batch_size, daily_limit):
         status=Campaign.Status.QUEUED, mode=Campaign.Mode.BULK, scheduled_for__lte=now,
         survey__status=Survey.Status.ACTIVE,
     ).order_by("scheduled_for", "pk").values_list("pk", flat=True)
-    used = int(process_test(now, daily_limit))
+    used = 0
     for campaign_id in list(campaigns[:batch_size]):
         if used >= batch_size:
             break
@@ -260,9 +261,9 @@ def process_campaign(campaign_id, batch_size, daily_limit, *, manual_batch=None)
         if not claim:
             continue
         invitation, attempt, token = claim
-        campaign = invitation.campaign
+        subject, body, html = survey_email(invitation.campaign, token)
         outcome, code = send_message(
-            campaign.subject, message_preview(campaign, token), invitation.user.email, message_key=attempt.message_key,
+            subject, body, invitation.recipient_email, message_key=attempt.message_key, html=html,
         )
         finish_attempt(invitation, attempt, outcome, code, timezone.now())
         if outcome == DeliveryAttempt.Outcome.UNKNOWN or code in {530, 534, 535}:

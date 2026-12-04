@@ -139,6 +139,18 @@ class PublicSurvey(models.Model):
         return self.survey.title
 
 
+class SurveyOptOut(models.Model):
+    address_digest = models.CharField(max_length=64, primary_key=True)
+    email = models.EmailField("Dirección", blank=True, db_index=True)
+    blocked = models.BooleanField("Baja vigente", default=True)
+    unsubscribed_at = models.DateTimeField("Fecha de baja")
+    resubscribed_at = models.DateTimeField("Fecha de nueva suscripción", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "baja de encuestas"
+        verbose_name_plural = "bajas de encuestas"
+
+
 class Submission(models.Model):
     class Segment(models.TextChoices):
         ACTIVE = "active", "Con actividad observada"
@@ -148,14 +160,18 @@ class Submission(models.Model):
     public_survey = models.ForeignKey(
         PublicSurvey, on_delete=models.PROTECT, related_name="submissions", null=True, blank=True,
     )
+    test_message = models.OneToOneField(
+        "TestMessage", on_delete=models.CASCADE, related_name="submission", null=True, blank=True,
+    )
     segment = models.CharField(max_length=12, choices=Segment.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [models.CheckConstraint(
-            condition=(models.Q(campaign__isnull=False, public_survey__isnull=True)
-                       | models.Q(campaign__isnull=True, public_survey__isnull=False, segment="")),
+            condition=(models.Q(campaign__isnull=False, public_survey__isnull=True, test_message__isnull=True)
+                       | models.Q(campaign__isnull=True, public_survey__isnull=False, test_message__isnull=True, segment="")
+                       | models.Q(campaign__isnull=True, public_survey__isnull=True, test_message__isnull=False, segment="")),
             name="surveys_submission_has_one_channel",
         )]
         indexes = [models.Index(fields=("created_at",), name="surveys_submission_date_idx")]
@@ -187,6 +203,7 @@ class Invitation(models.Model):
     segment = models.CharField(max_length=12, choices=Submission.Segment.choices)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     address_digest = models.CharField(max_length=64)
+    recipient_email = models.EmailField(blank=True, editable=False)
     token_digest = models.CharField(max_length=64, unique=True, null=True)
     expires_at = models.DateTimeField(null=True)
     available_at = models.DateTimeField(default=timezone.now)
@@ -256,9 +273,16 @@ class TestMessage(models.Model):
     requested_at = models.DateTimeField(default=timezone.now)
     claimed_at = models.DateTimeField(null=True)
     outcome = models.CharField(max_length=10, choices=DeliveryAttempt.Outcome.choices, blank=True)
+    is_live = models.BooleanField(default=False)
+    recipient_email = models.EmailField(blank=True)
+    token_digest = models.CharField(max_length=64, unique=True, null=True)
+    expires_at = models.DateTimeField(null=True)
+    smtp_code = models.PositiveSmallIntegerField(null=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(
-            fields=("campaign", "requested_by"), condition=models.Q(claimed_at__isnull=True),
-            name="surveys_one_queued_test",
-        )]
+        constraints = [
+            models.UniqueConstraint(fields=("campaign", "requested_by"), condition=models.Q(claimed_at__isnull=True),
+                                    name="surveys_one_queued_test"),
+            models.UniqueConstraint(fields=("campaign",), condition=models.Q(is_live=True),
+                                    name="surveys_one_live_test"),
+        ]

@@ -13,11 +13,17 @@ from django.utils.crypto import salted_hmac
 
 from gota_stats.metrics import ACTIVITY
 
-from .models import Campaign, Submission
+from .models import Campaign, Submission, SurveyOptOut
 
 
 def address_key(email):
     return salted_hmac("surveys.address.v1", email.strip().casefold(), algorithm="sha256").hexdigest()
+
+
+def active_opt_outs(email):
+    return SurveyOptOut.objects.filter(blocked=True).filter(
+        Q(pk=address_key(email)) | Q(email=email.strip().casefold()),
+    )
 
 
 def valid_email(email):
@@ -37,6 +43,8 @@ def account_exclusion(user, *, non_owners=False, expected_digest=None):
         return "Cuenta de dueño de cafetería"
     if not valid_email(user.email):
         return "Correo ausente o inválido"
+    if user.survey_opted_out:
+        return "Dirección dada de baja de encuestas"
     if not user.survey_email_verified:
         return "Correo actual sin verificar"
     preference = getattr(user, "survey_preference", None)
@@ -54,8 +62,11 @@ def recipient_facts(users, campaign=None, end=None):
     verified = EmailAddress.objects.filter(
         user_id=OuterRef("pk"), verified=True,
     ).annotate(normalized_email=Lower("email")).filter(normalized_email=OuterRef("normalized_email"))
+    blocked = SurveyOptOut.objects.filter(blocked=True).filter(
+        Q(email=OuterRef("normalized_email")) | Q(pk=OuterRef("survey_preference__address_digest")),
+    )
     users = users.select_related("survey_preference").annotate(
-        normalized_email=Lower(Trim("email")), survey_email_verified=Exists(verified),
+        normalized_email=Lower(Trim("email")), survey_email_verified=Exists(verified), survey_opted_out=Exists(blocked),
     )
     if campaign is None:
         return users
@@ -109,7 +120,7 @@ def audience_rows(campaign, end):
         stop = timezone.make_aware(datetime.combine(campaign.registered_to + timedelta(days=1), time.min))
         users = users.filter(date_joined__lt=stop)
     seen = set()
-    values = recipient_facts(users, campaign, end).filter(survey_email_verified=True).order_by("pk").values_list(
+    values = recipient_facts(users, campaign, end).filter(survey_email_verified=True, survey_opted_out=False).order_by("pk").values_list(
         "pk", "email", "survey_preference__address_digest", "observed",
     )
     for user_id, email, digest, observed in values.iterator():

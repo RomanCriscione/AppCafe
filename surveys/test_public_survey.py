@@ -171,7 +171,7 @@ class PublicSurveyTests(TestCase):
         self.assertRedirects(self.client.post(reverse("surveys:entry"), {"token": token}), reverse("surveys:respond"))
         email_form = self.client.get(reverse("surveys:respond"))
         self.assertContains(email_form, "enlace individual")
-        self.assertEqual(email_form["Referrer-Policy"], "no-referrer")
+        self.assertEqual(email_form["Referrer-Policy"], "same-origin")
         self.assertRedirects(self.client.post(reverse("surveys:respond"), self.answers(email_form)),
                              reverse("surveys:thanks"))
         invitation.refresh_from_db()
