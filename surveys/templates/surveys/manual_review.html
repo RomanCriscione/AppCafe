@@ -1,0 +1,16 @@
+{% extends "surveys/manual_base.html" %}
+{% block content %}
+  <p><strong>{{ campaign.survey.title }}</strong> · {{ campaign.name }}</p>
+  <p>La confirmación encola las invitaciones habilitadas. Se comprueban de nuevo el consentimiento y los duplicados antes de crear las invitaciones. Después podés procesar el lote desde Admin.</p>
+  {% include "surveys/manual_rows.html" %}
+  {% if campaign_reason %}
+    <p class="errornote">{{ campaign_reason }}</p>
+  {% else %}
+    <form method="post" action="{% url 'admin:surveys_manual_confirm' %}">
+      {% csrf_token %}
+      <input type="hidden" name="confirmation" value="{{ confirmation }}">
+      <button type="submit" class="default">Confirmar y encolar invitaciones</button>
+    </form>
+  {% endif %}
+  <p><a href="{% url 'admin:surveys_manual_recipients' %}?campaign={{ campaign.pk }}">Volver a la selección</a></p>
+{% endblock %}

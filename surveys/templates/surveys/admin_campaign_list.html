@@ -1,0 +1,5 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+  <li><a href="{% url 'admin:surveys_manual_recipients' %}">Seleccionar destinatarios</a></li>
+  {{ block.super }}
+{% endblock %}

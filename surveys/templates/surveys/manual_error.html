@@ -1,0 +1,5 @@
+{% extends "surveys/manual_base.html" %}
+{% block content %}
+  <p class="errornote">{{ error }}</p>
+  <p><a href="{% url 'admin:surveys_manual_recipients' %}">Volver a la selección</a></p>
+{% endblock %}

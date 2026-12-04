@@ -26,6 +26,7 @@ admin.site.index_template = "gota_stats/admin_index.html"
 urlpatterns = [
     path("admin/estadisticas/", include((gota_stats_urls, "gota_stats"))),
     path("admin/", admin.site.urls),
+    path("encuestas/", include("surveys.urls")),
 
     # auth
     path("accounts/", include("allauth.urls")),

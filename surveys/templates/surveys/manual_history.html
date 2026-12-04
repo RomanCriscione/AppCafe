@@ -1,0 +1,25 @@
+{% extends "surveys/manual_base.html" %}
+{% load tz %}
+{% block content %}
+  {% timezone "America/Argentina/Buenos_Aires" %}
+  <p>{{ user_record.get_full_name|default:user_record.username }} · {{ user_record.email|default:"Sin correo" }}</p>
+  <table>
+    <thead><tr><th scope="col">Encuesta</th><th scope="col">Campaña</th><th scope="col">Envío registrado</th><th scope="col">Última solicitud SMTP</th><th scope="col">Estado</th></tr></thead>
+    <tbody>
+      {% for item, status in history %}
+        <tr>
+          <th scope="row">{{ item.campaign.survey.title }}</th>
+          <td>{{ item.campaign.name }}</td>
+          <td>{{ item.accepted_at|date:"d/m/Y H:i"|default:"—" }}</td>
+          <td>{{ item.claimed_at|date:"d/m/Y H:i"|default:"—" }}</td>
+          <td>{{ status }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">Nunca recibió una invitación.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endtimezone %}
+  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Anterior</a>{% endif %}
+  {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Siguiente</a>{% endif %}
+{% endblock %}

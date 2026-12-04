@@ -1,0 +1,64 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+  <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Inicio</a> › <a href="{% url 'admin:surveys_campaign_changelist' %}">Campañas de encuestas</a> › {{ campaign.name }}</div>
+{% endblock %}
+{% block content %}
+  <p><a href="{% url 'admin:surveys_campaign_change' campaign.pk %}">Volver a la campaña</a></p>
+  <p>{{ campaign.get_status_display }} · {{ campaign.get_mode_display }}{% if campaign.scheduled_for %} · {{ campaign.scheduled_for }}{% endif %}</p>
+  {% if campaign.status == "draft" or campaign.mode == "manual" %}
+    <p><a href="{% url 'admin:surveys_manual_recipients' %}?campaign={{ campaign.pk }}">Seleccionar destinatarios manualmente</a></p>
+  {% endif %}
+  {% if campaign.mode == "manual" %}
+    <h2>Lotes manuales</h2>
+    <ul>{% for batch in manual_batches %}
+      <li><a href="{% url 'admin:surveys_manual_batch' batch.pk %}">{{ batch.created_at }} · {{ batch.pk }}</a></li>
+    {% endfor %}</ul>
+  {% endif %}
+  <p><strong>{{ eligible }}</strong> destinatarios elegibles{% if not campaign.audience_ready_at %} en la vista previa. La audiencia se prepara cuando corre el procesador.{% endif %}</p>
+  <section class="module">
+    <h2>Vista previa del correo</h2>
+    <p><strong>{{ campaign.subject }}</strong></p>
+    {{ preview|linebreaks }}
+    <form method="post" action="{% url 'admin:surveys_operate' campaign.pk %}">
+      {% csrf_token %}
+      <button name="action" value="test">Encolar correo de prueba para mi cuenta</button>
+      {% if campaign.status == "draft" %}<button name="action" value="queue">Programar audiencia completa</button>{% endif %}
+      {% if campaign.status == "queued" %}<button name="action" value="pause">Pausar</button>{% endif %}
+      {% if campaign.status == "paused" %}<button name="action" value="resume">Reanudar</button>{% endif %}
+    </form>
+    {% if last_test %}<p>Última prueba: {{ last_test.get_outcome_display|default:"Pendiente" }}.</p>{% endif %}
+  </section>
+  <section class="module">
+    <h2>Progreso</h2>
+    <dl>{% for name, value in totals.items %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+    <p>La aceptación del SMTP no confirma la entrega en el buzón.</p>
+    {% if attempts %}
+      <h3>Resultados de los intentos SMTP</h3>
+      <dl>{% for name, value in attempts %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+    {% endif %}
+  </section>
+  <section class="module">
+    <h2>Resultados por pregunta</h2>
+    <p><a href="{% url 'admin:surveys_results_csv' campaign.pk %}">Descargar resultados agregados en CSV</a></p>
+    {% if not segments %}<p>La comparación por actividad aparece cuando ambos segmentos tienen al menos cinco respuestas.</p>{% endif %}
+    <table>
+      <thead><tr><th scope="col">Pregunta u opción</th><th scope="col">Total</th>{% for key, name in segments %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for question, total, split, options in questions %}
+          <tr><th scope="row">{{ question.position }}. {{ question.label }}</th><td>{{ total }}</td>{% for count in split %}<td>{{ count }}</td>{% endfor %}</tr>
+          {% for option, count, breakdown in options %}
+            <tr><th scope="row">{{ option.position }}. {{ option.label }}</th><td>{{ count }}</td>{% for value in breakdown %}<td>{{ value }}</td>{% endfor %}</tr>
+          {% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% if texts %}
+    <section class="module"><h2>Respuestas libres</h2>
+      <p>Las direcciones de correo se enmascaran. El texto libre queda fuera del CSV.</p>
+      {% for question, answer in texts %}<div><h3>{{ question }}</h3>{{ answer|linebreaks }}</div>{% endfor %}
+      {% if text_page.has_previous %}<a href="?pagina={{ text_page.previous_page_number }}">Anterior</a>{% endif %}
+      {% if text_page.has_next %}<a href="?pagina={{ text_page.next_page_number }}">Siguiente</a>{% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

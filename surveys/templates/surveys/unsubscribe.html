@@ -1,0 +1,9 @@
+{% extends "surveys/base.html" %}
+{% block content %}
+  <h1>Dejar de recibir invitaciones</h1>
+  <p>La baja se aplica a futuras invitaciones a encuestas de Gota.</p>
+  <form method="post">
+    {% csrf_token %}<input name="flow" type="hidden" value="{{ flow }}">
+    <button type="submit">Confirmar baja</button>
+  </form>
+{% endblock %}

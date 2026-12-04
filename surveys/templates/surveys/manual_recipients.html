@@ -1,0 +1,56 @@
+{% extends "surveys/manual_base.html" %}
+{% block content %}
+  <form method="post" class="module">
+    {% csrf_token %}
+    <label for="query">Buscar usuario</label>
+    <input id="query" name="q" value="{{ q }}" placeholder="Correo, nombre o usuario">
+    <label for="campaign">Campaña</label>
+    <select name="campaign" id="campaign">
+      <option value="">Elegí una campaña</option>
+      {% for item in campaigns %}
+        <option value="{{ item.pk }}"{% if item.pk == campaign.pk %} selected{% endif %}>{{ item.survey.title }} · {{ item.name }}</option>
+      {% endfor %}
+    </select>
+    <label for="history">Historial</label>
+    <select id="history" name="history">
+      <option value="">Todos</option>
+      <option value="never"{% if history_filter == "never" %} selected{% endif %}>Sin envío registrado</option>
+      <option value="pending"{% if history_filter == "pending" %} selected{% endif %}>Con invitaciones pendientes</option>
+    </select>
+    <label for="eligible">Elegibilidad</label>
+    <select id="eligible" name="eligible">
+      <option value="">Todos</option>
+      <option value="yes"{% if eligible == "yes" %} selected{% endif %}>Habilitados</option>
+      <option value="no"{% if eligible == "no" %} selected{% endif %}>Excluidos o duplicados</option>
+    </select>
+    <label for="order">Orden</label>
+    <select id="order" name="order">
+      <option value="">Nombre de usuario</option>
+      <option value="newest"{% if order == "newest" %} selected{% endif %}>Último envío más reciente</option>
+      <option value="oldest"{% if order == "oldest" %} selected{% endif %}>Último envío más antiguo</option>
+    </select>
+    <button type="submit">Aplicar</button>
+  </form>
+  <p>Seleccioná hasta cinco usuarios para revisar el lote. Las fechas se muestran en hora de Argentina.</p>
+  <form method="post" action="{% url 'admin:surveys_manual_review' %}" id="recipient-form" data-actor="{{ request.user.pk }}">
+    {% csrf_token %}
+    <label for="review-campaign">Campaña para el lote</label>
+    <select id="review-campaign" name="campaign" required>
+      <option value="">Elegí una campaña</option>
+      {% for item in campaigns %}
+        <option value="{{ item.pk }}"{% if item.pk == campaign.pk %} selected{% endif %}>{{ item.survey.title }} · {{ item.name }}</option>
+      {% endfor %}
+    </select>
+    <p id="selection-count" aria-live="polite"></p>
+    <ul id="selection-list"></ul>
+    {% include "surveys/manual_rows.html" with select_users=True %}
+    <button type="submit">Enviar encuesta a seleccionados</button>
+  </form>
+  <p>
+    {% if page.has_previous %}<a href="?{{ filters }}&amp;page={{ page.previous_page_number }}">Anterior</a>{% endif %}
+    Página {{ page.number }} de {{ page.paginator.num_pages }}
+    {% if page.has_next %}<a href="?{{ filters }}&amp;page={{ page.next_page_number }}">Siguiente</a>{% endif %}
+  </p>
+  {% load static %}
+  <script src="{% static 'surveys/manual_recipients.js' %}" defer></script>
+{% endblock %}

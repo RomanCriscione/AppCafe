@@ -1,0 +1,5 @@
+{% extends "admin/change_form.html" %}
+{% block object-tools-items %}
+  {% if original %}<li><a href="{% url 'admin:surveys_console' original.pk %}">Vista previa y resultados</a></li>{% endif %}
+  {{ block.super }}
+{% endblock %}

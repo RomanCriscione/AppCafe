@@ -1,0 +1,27 @@
+{% load tz %}
+{% timezone "America/Argentina/Buenos_Aires" %}
+<table>
+  <thead><tr>
+    {% if select_users %}<th scope="col">Seleccionar</th>{% endif %}
+    <th scope="col">Usuario</th><th scope="col">Correo electrónico</th><th scope="col">Última encuesta</th>
+    <th scope="col">Fecha del último envío</th><th scope="col">Estado</th><th scope="col">Elegibilidad</th>
+  </tr></thead>
+  <tbody>
+    {% for row in rows %}
+      <tr>
+        {% if select_users %}
+          <td><input type="checkbox" name="users" value="{{ row.user.pk }}" data-recipient="{{ row.user.get_full_name|default:row.user.username }}" aria-label="Seleccionar {{ row.user.username }}"></td>
+        {% endif %}
+        <th scope="row"><a href="{% url 'admin:surveys_recipient_history' row.user.pk %}">{{ row.user.get_full_name|default:row.user.username }}</a></th>
+        <td>{{ row.user.email|default:"Sin correo" }}</td>
+        <td>{% if row.invitation %}{{ row.invitation.campaign.survey.title }}{% else %}Nunca{% endif %}</td>
+        <td>{% if row.invitation.accepted_at %}{{ row.invitation.accepted_at|date:"d/m/Y H:i" }}{% else %}—{% if row.user.last_sent %}<br><small>Envío anterior: {{ row.user.last_sent|date:"d/m/Y H:i" }}</small>{% endif %}{% endif %}</td>
+        <td>{{ row.status }}{% if row.recent %}<br><small>Envío registrado en los últimos 30 días.</small>{% endif %}</td>
+        <td>{{ row.reason|default:"Habilitado" }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="7">No hay destinatarios para estos filtros.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endtimezone %}

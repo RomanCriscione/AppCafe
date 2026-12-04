@@ -1,0 +1,11 @@
+{% extends "surveys/base.html" %}
+{% block content %}
+  <h1>Invitaciones a encuestas</h1>
+  <p>Gota usa tu dirección de correo verificada para invitarte a dar tu opinión. Puede seleccionar participantes según acciones registradas en Gota. Podés cambiar tu elección acá o darte de baja desde cualquier invitación.</p>
+  {% if not verified %}<p>Verificá primero el correo principal en <a href="{% url 'account_email' %}">la configuración de correo de tu cuenta</a>.</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <label><input name="allowed" type="checkbox" value="yes"{% if allowed %} checked{% endif %}{% if not verified %} disabled{% endif %}>Acepto recibir invitaciones por correo a encuestas de Gota.</label>
+    <button type="submit">Guardar preferencia</button>
+  </form>
+{% endblock %}

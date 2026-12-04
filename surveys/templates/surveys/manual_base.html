@@ -1,0 +1,6 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+  <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Inicio</a> ›
+  <a href="{% url 'admin:surveys_campaign_changelist' %}">Campañas de encuestas</a> ›
+  <a href="{% url 'admin:surveys_manual_recipients' %}">Destinatarios</a></div>
+{% endblock %}

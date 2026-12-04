@@ -1,0 +1,44 @@
+{% extends "surveys/manual_base.html" %}
+{% block content %}
+  <div id="manual-batch-result" data-actor="{{ request.user.pk }}"></div>
+  <p><a href="{% url 'admin:surveys_console' batch.campaign_id %}">{{ batch.campaign.survey.title }} · {{ batch.campaign.name }}</a></p>
+  <dl>{% for name, value in totals.items %}<dt>{{ name }}</dt><dd data-total="{{ name }}">{{ value }}</dd>{% endfor %}</dl>
+  <table>
+    <thead><tr><th scope="col">Usuario</th><th scope="col">Correo actual</th><th scope="col">Estado</th><th scope="col">Motivo</th><th scope="col">Acción</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr data-selection="{{ row.id }}">
+          <th scope="row">{% if row.selection.user_id %}<a href="{% url 'admin:surveys_recipient_history' row.selection.user_id %}">{{ row.selection.user }}</a>{% else %}Cuenta eliminada{% endif %}</th>
+          <td>{{ row.selection.user.email|default:"—" }}</td>
+          <td data-state>{{ row.status }}</td>
+          <td data-reason>{{ row.reason }}</td>
+          <td>{% if delivery_enabled and row.selection.invitation_id %}
+            <button type="button" data-delivery-url="{% url 'admin:surveys_manual_send' batch.pk row.selection.invitation_id %}"
+                    data-action="{{ row.action }}" data-version="{{ row.version }}"
+                    {% if row.action != "retry" and row.action != "recover" %}hidden{% endif %}>
+              {% if row.action == "recover" %}Registrar interrupción{% else %}Reintentar{% endif %}
+            </button>
+          {% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if batch.campaign.status == "paused" %}<p>La campaña está pausada. Reanudala desde la campaña antes de procesar el lote.</p>{% endif %}
+  <h2>Procesar este lote</h2>
+  {% if worker_timeout is not None %}<p>Gunicorn informó un timeout de {{ worker_timeout }} segundos.</p>{% endif %}
+  <p>{{ configuration }}</p>
+  {% if delivery_enabled %}
+    <div id="manual-delivery" hidden>
+      {% csrf_token %}
+      <button type="button" class="default" id="send-pending">Enviar invitaciones pendientes</button>
+      <p id="delivery-progress" role="status" aria-live="polite"></p>
+    </div>
+    <p>Admin procesa una invitación por solicitud. Si cerrás la página, los correos que queden pendientes se pueden enviar al volver. Una aceptación SMTP no confirma la entrega.</p>
+    <noscript><p>Activá JavaScript para procesar este lote desde Admin.</p></noscript>
+  {% endif %}
+  <p><a href="{% url 'admin:surveys_manual_batch' batch.pk %}">Actualizar resultado</a></p>
+  <p><a href="{% url 'admin:surveys_manual_recipients' %}?campaign={{ batch.campaign_id }}">Seleccionar otro lote</a></p>
+  {% load static %}
+  <script src="{% static 'surveys/manual_recipients.js' %}" defer></script>
+  {% if delivery_enabled %}<script src="{% static 'surveys/manual_delivery.js' %}" defer></script>{% endif %}
+{% endblock %}

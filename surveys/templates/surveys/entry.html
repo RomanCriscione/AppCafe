@@ -1,0 +1,22 @@
+{% extends "surveys/base.html" %}
+{% block content %}
+  <h1>{% if unsubscribe %}Dejar de recibir invitaciones{% else %}Encuestas de Gota{% endif %}</h1>
+  <form id="open-survey" method="post">
+    {% csrf_token %}
+    <input name="token" type="hidden">
+    <p id="link-status" role="status"></p>
+    <button type="submit" hidden>{% if unsubscribe %}Continuar a la baja{% else %}Abrir encuesta{% endif %}</button>
+  </form>
+  <noscript><p>Habilitá JavaScript y volvé a abrir el enlace para continuar.</p></noscript>
+  <script>
+    const form = document.getElementById("open-survey");
+    const token = location.hash.slice(1);
+    if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      form.elements.token.value = token;
+      form.querySelector("button").hidden = false;
+      history.replaceState(null, "", location.pathname);
+    } else {
+      document.getElementById("link-status").textContent = "Volvé a abrir el enlace original del correo.";
+    }
+  </script>
+{% endblock %}

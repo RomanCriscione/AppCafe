@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}Encuestas de Gota{% endblock %}</title>
+  <style>
+    :root { color-scheme: light; background: #f6f2ed; color: #28221d; font: 106%/1.55 system-ui, sans-serif; }
+    body { margin: 0; }
+    main { box-sizing: border-box; max-width: 46rem; margin: auto; padding: clamp(1rem, 5vw, 3rem); }
+    h1 { line-height: 1.12; margin-top: 0; }
+    fieldset { margin: 1.25rem 0; padding: .9rem; min-inline-size: 0; border: 1px solid #b8aaa0; border-radius: .5rem; }
+    legend { font-weight: 650; }
+    label:has(input) { display: flex; align-items: baseline; gap: .65rem; padding: .4rem 0; min-height: 2rem; }
+    input[type=radio], input[type=checkbox] { flex-shrink: 0; }
+    textarea { box-sizing: border-box; width: 100%; font: inherit; }
+    button { min-height: 2.75rem; padding: .6rem 1.2rem; font: inherit; font-weight: 700; color: white; background: #63352a; border: 0; border-radius: .4rem; cursor: pointer; }
+    a { color: #663827; }
+    :focus-visible { outline: 3px solid #21688e; outline-offset: 3px; }
+    .errorlist { color: #8c2416; }
+  </style>
+</head>
+<body><main>
+  {% block content %}{% endblock %}
+  <footer><a href="{% url 'privacy_policy' %}">Política de privacidad de Gota</a></footer>
+</main></body>
+</html>
