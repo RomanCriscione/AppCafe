@@ -87,6 +87,14 @@
   </div>
 
 
+  {% if review.owner_reply %}
+    <div class="gota-review-card__reply">
+      <strong>Respuesta de {{ review.cafe.name }}</strong>
+      <p>{{ review.owner_reply|linebreaksbr }}</p>
+    </div>
+  {% endif %}
+
+
   <footer class="gota-review-card__footer">
 
     <form

@@ -4905,6 +4905,28 @@ main, .page-cafe-list, #grid-cafes, .cafe-card, .swiper-slide, .swiper-container
   line-height: 1.65;
 }
 
+.gota-review-card__reply {
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+
+  background: #F8FAFC;
+  border-left: 3px solid #2ACBBB;
+  border-radius: 0 12px 12px 0;
+
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.gota-review-card__reply strong {
+  color: #203780;
+}
+
+.gota-review-card__reply p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
 .gota-review-card__plan {
   width: fit-content;
 

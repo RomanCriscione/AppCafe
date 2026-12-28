@@ -18,6 +18,7 @@ from .sensory_tags import (
     SENSORY_REVIEW_TAG_NAMES,
 )
 
+from reviews.utils.view_stats import register_view
 from reviews.models import (
     Cafe,
     CafeCheckIn,
@@ -1434,6 +1435,7 @@ class CafeDetailAPIView(APIView):
             Cafe,
             id=cafe_id,
         )
+        register_view(request, cafe)
 
         fotos = []
 

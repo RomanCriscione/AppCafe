@@ -16,6 +16,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from reviews.claims import ClaimStatus
+from reviews.utils.login_guard import (
+    clear_failures, is_blocked, register_failure,
+)
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from allauth.account.forms import ResetPasswordForm
@@ -115,7 +118,18 @@ class MobileLoginAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        
+        if is_blocked(request, email):
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "Demasiados intentos. Esperá 15 minutos "
+                        "o restablecé tu contraseña."
+                    ),
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
         user = authenticate(
             request,
             username=email,
@@ -123,6 +137,7 @@ class MobileLoginAPIView(APIView):
         )
 
         if user is None:
+            register_failure(request, email)
             return Response(
                 {
                     "success": False,
@@ -130,6 +145,8 @@ class MobileLoginAPIView(APIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        clear_failures(request, email)
 
         token, _ = Token.objects.get_or_create(user=user)
 

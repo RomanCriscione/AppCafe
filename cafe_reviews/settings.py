@@ -131,6 +131,16 @@ ACCOUNT_AUTHENTICATION_METHOD = "email"
 ACCOUNT_EMAIL_REQUIRED = True
 ACCOUNT_USERNAME_REQUIRED = False
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+ACCOUNT_FORMS = {"signup": "accounts.forms.CustomSignupForm"}
+
+# La memoria por defecto guarda solo 300 datos: no alcanza para los límites
+# de intentos ni para no contar dos veces la misma visita.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "OPTIONS": {"MAX_ENTRIES": 20000},
+    }
+}
 GOOGLE_MOBILE_CLIENT_ID = config(
     "GOOGLE_MOBILE_CLIENT_ID",
     default="",

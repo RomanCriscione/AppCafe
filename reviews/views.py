@@ -25,6 +25,7 @@ from core.mixins import EmailVerifiedRequiredMixin
 from allauth.account.models import EmailAddress
 from core.rate_limit import rate_limit
 from reviews.utils.ranking import rank_cafes
+from reviews.utils.view_stats import register_view
 from .sensory_tags import SENSORY_REVIEW_TAG_GROUPS
 from .models import (
     Review,
@@ -535,6 +536,8 @@ def cafe_detail(request, cafe_id):
 
     # ⭐ NUEVO — highlight desde URL (?highlight=ID)
     highlight_id = request.GET.get("highlight")
+
+    register_view(request, cafe)
 
     # todas las reseñas de ese café
     reviews_qs = (
@@ -1205,7 +1208,7 @@ def reply_review(request, review_id):
         raise PermissionDenied("No sos el dueño de esta cafetería.")
 
     if request.method == 'POST':
-        review.owner_reply = request.POST.get('reply')
+        review.owner_reply = request.POST.get('reply', '').strip()
         review.save()
         key = make_template_fragment_key("cafe_reviews_list", [review.cafe_id])
         cache.delete(key)
@@ -1883,7 +1886,7 @@ def edit_owner_reply(request, review_id):
         raise PermissionDenied("No sos el dueño de esta cafetería.")
 
     if request.method == 'POST':
-        review.owner_reply = request.POST.get('reply')
+        review.owner_reply = request.POST.get('reply', '').strip()
         review.save()
         key = make_template_fragment_key("cafe_reviews_list", [review.cafe_id])
         cache.delete(key)
