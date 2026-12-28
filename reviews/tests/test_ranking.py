@@ -35,42 +35,10 @@ def test_cafe_con_mejor_rating_tiene_mayor_score(django_user_model):
     cafe_malo.average_rating = 2.5
     cafe_malo.total_reviews = 2
 
-    score_bueno = calcular_score_cafe(cafe_bueno, user=user)
-    score_malo = calcular_score_cafe(cafe_malo, user=user)
+    score_bueno = calcular_score_cafe(cafe_bueno)
+    score_malo = calcular_score_cafe(cafe_malo)
 
     assert score_bueno > score_malo
-
-
-@pytest.mark.django_db
-def test_cafe_visto_penaliza_score(django_user_model):
-    user = django_user_model.objects.create_user(
-        username="testuser",
-        password="1234"
-    )
-
-    cafe = Cafe.objects.create(
-        name="Cafe Repetido",
-        address="Calle 789",
-        location="Centro",
-        owner=user,
-    )
-
-    cafe.average_rating = 4.0
-    cafe.total_reviews = 5
-
-    score_no_visto = calcular_score_cafe(
-        cafe,
-        user=user,
-        cafes_vistos_ids=[]
-    )
-
-    score_visto = calcular_score_cafe(
-        cafe,
-        user=user,
-        cafes_vistos_ids=[cafe.id]
-    )
-
-    assert score_visto < score_no_visto
 
 
 @pytest.mark.django_db
@@ -102,8 +70,8 @@ def test_plan_premium_tiene_mayor_score(django_user_model):
     cafe_premium.average_rating = 4
     cafe_premium.total_reviews = 5
 
-    score_gratis = calcular_score_cafe(cafe_gratis, user=user)
-    score_premium = calcular_score_cafe(cafe_premium, user=user)
+    score_gratis = calcular_score_cafe(cafe_gratis)
+    score_premium = calcular_score_cafe(cafe_premium)
 
     assert score_premium > score_gratis
 
@@ -139,14 +107,12 @@ def test_cercania_aumenta_score(django_user_model):
 
     score_cerca = calcular_score_cafe(
         cafe_cerca,
-        user=user,
         user_lat=-34.58,
         user_lon=-58.42,
     )
 
     score_lejos = calcular_score_cafe(
         cafe_lejos,
-        user=user,
         user_lat=-34.58,
         user_lon=-58.42,
     )

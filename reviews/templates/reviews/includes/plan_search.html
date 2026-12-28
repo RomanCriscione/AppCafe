@@ -1,0 +1,35 @@
+{# Buscador por zona y plan. Usa zonas_disponibles y planes_disponibles. #}
+<form
+  method="get"
+  action="{% url 'reviews:cafe_list' %}"
+  class="gota-plan-search"
+>
+  <div class="gota-plan-search__field">
+    <label for="buscar-zona">¿Dónde?</label>
+    <select id="buscar-zona" name="zona">
+      <option value="">Todas las zonas</option>
+      {% for z in zonas_disponibles %}
+        <option value="{{ z }}" {% if zona_seleccionada == z %}selected{% endif %}>{{ z }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="gota-plan-search__field">
+    <label for="buscar-plan">¿Para qué?</label>
+    <select id="buscar-plan" name="plan">
+      <option value="">Cualquier plan</option>
+      {% for value, label in planes_disponibles %}
+        <option value="{{ value }}" {% if plan_seleccionado == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  {# Conserva los demás filtros que ya estaban elegidos. #}
+  {% for field, activo in campos_activos.items %}
+    {% if activo %}<input type="hidden" name="{{ field }}" value="on">{% endif %}
+  {% endfor %}
+
+  <button type="submit" class="gota-plan-search__button">
+    {{ boton|default:"Buscar" }}
+  </button>
+</form>

@@ -72,6 +72,9 @@
     </div>
 
     <form method="get" class="gota-cafe-filters__form">
+    {% if plan_seleccionado %}
+      <input type="hidden" name="plan" value="{{ plan_seleccionado }}">
+    {% endif %}
     <div class="gota-cafe-filters__control">
       <label for="zona" class="gota-cafe-filters__label">
         Zona
@@ -134,8 +137,8 @@
           </option>
 
           <option
-            value=""
-            {% if orden_actual == '' %}selected{% endif %}
+            value="nombre"
+            {% if orden_actual == 'nombre' %}selected{% endif %}
           >
             Nombre
           </option>
@@ -287,7 +290,9 @@
         </span>
 
         <h1 id="titulo-cafeterias" class="gota-cafe-list-header__title">
-          {% if zona_seleccionada %}
+          {% if plan_seleccionado %}
+            Cafeterías {{ plan_frase }}{% if zona_seleccionada %} en {{ zona_seleccionada }}{% endif %}
+          {% elif zona_seleccionada %}
             Cafeterías en {{ zona_seleccionada }}
           {% else %}
             Explorá cafeterías
@@ -303,6 +308,10 @@
         </p>
 
       </div>
+
+
+      <!-- Buscador por zona y plan -->
+      {% include "reviews/includes/plan_search.html" %}
 
 
       <!-- Buscador -->
@@ -383,6 +392,9 @@
   <div id="grid-cafes" class="hidden min-w-0" tabindex="-1" aria-labelledby="titulo-cafeterias">
 
       <div id="resultados" class="min-w-0">
+        {% if plan_seleccionado %}
+          {% include "reviews/includes/plan_results.html" %}
+        {% else %}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {% for cafe in cafes %}
             {% include "reviews/_cafe_card.html" with cafe=cafe %}
@@ -392,6 +404,7 @@
             </div>
           {% endfor %}
         </div>
+        {% endif %}
       </div>
 
     </div>

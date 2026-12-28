@@ -84,6 +84,26 @@
 
       </div>
 
+      {% if cafe.plan_votes %}
+        <p class="gota-cafe-card__plan-votes">
+          {% if cafe.plan_votes == 1 %}1 persona la recomienda{% else %}{{ cafe.plan_votes }} personas la recomiendan{% endif %} para este plan
+        </p>
+      {% endif %}
+
+      {% if cafe.plan_distance is not None %}
+        <p class="gota-cafe-card__plan-distance">
+          A {% if cafe.plan_distance < 1 %}menos de 1{% else %}{{ cafe.plan_distance|floatformat:0 }}{% endif %} km
+        </p>
+      {% endif %}
+
+      {% if cafe.plan_reasons %}
+        <div class="gota-cafe-card__tags">
+          {% for reason in cafe.plan_reasons %}
+            <span class="gota-cafe-card__tag">{{ reason }}</span>
+          {% endfor %}
+        </div>
+      {% endif %}
+
     </div>
 
     <div class="gota-cafe-card__actions">

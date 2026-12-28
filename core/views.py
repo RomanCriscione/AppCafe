@@ -69,11 +69,22 @@ def home(request):
 
     home_zones = [zona["location"] for zona in home_zones]
 
+    # Todas las zonas, para el buscador por plan
+    zonas_disponibles = (
+        Cafe.objects
+        .exclude(location__exact="")
+        .order_by("location")
+        .values_list("location", flat=True)
+        .distinct()
+    )
+
     context = {
         "latest_reviews": latest_reviews,
         "cafes_json": json.dumps(cafes_data, cls=DjangoJSONEncoder),
         "recently_viewed_cafes": recently_viewed_cafes,
         "home_zones": home_zones,
+        "zonas_disponibles": zonas_disponibles,
+        "planes_disponibles": Review.PLAN_CHOICES,
         "ui_messages": {
             "welcome": core_messages.MESSAGES.get("welcome_user"),
             "no_results": core_messages.MESSAGES.get("search_no_results"),

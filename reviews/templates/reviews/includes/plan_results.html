@@ -1,0 +1,61 @@
+{# Resultados del buscador por plan, de lo más seguro a lo menos. #}
+{% with lugar=zona_seleccionada %}
+
+{% if plan_sections.recommended %}
+  <section class="gota-plan-section">
+    <h2 class="gota-plan-section__title">
+      Recomendadas {{ plan_frase }}{% if lugar %} en {{ lugar }}{% endif %}
+    </h2>
+    <p class="gota-plan-section__text">Las eligió para este plan gente que ya fue.</p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      {% for cafe in plan_sections.recommended %}
+        {% include "reviews/_cafe_card.html" with cafe=cafe %}
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+
+{% if plan_sections.related %}
+  <section class="gota-plan-section">
+    <h2 class="gota-plan-section__title">
+      {% if plan_sections.recommended %}También pueden servirte{% else %}Pueden servirte {{ plan_frase }}{% if lugar %} en {{ lugar }}{% endif %}{% endif %}
+    </h2>
+    <p class="gota-plan-section__text">
+      Por lo que ofrecen o por cómo las describen. Todavía nadie las recomendó para este plan.
+    </p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      {% for cafe in plan_sections.related %}
+        {% include "reviews/_cafe_card.html" with cafe=cafe %}
+      {% endfor %}
+    </div>
+    {% if not lugar %}
+      <p class="gota-plan-section__text gota-plan-section__text--after">Elegí una zona para ver más opciones.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+{% if plan_sections.nearby %}
+  <section class="gota-plan-section">
+    <h2 class="gota-plan-section__title">Cerca de {{ lugar }}</h2>
+    <p class="gota-plan-section__text">Recomendadas {{ plan_frase }} en zonas vecinas.</p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      {% for cafe in plan_sections.nearby %}
+        {% include "reviews/_cafe_card.html" with cafe=cafe %}
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+
+<div class="gota-plan-invite">
+  {% if not plan_sections.recommended and not plan_sections.related and not plan_sections.nearby %}
+    <strong>Todavía no tenemos cafeterías {{ plan_frase }}{% if lugar %} en {{ lugar }}{% endif %} con esos filtros.</strong>
+  {% else %}
+    <strong>¿Conocés una buena {{ plan_frase }}{% if lugar %} en {{ lugar }}{% endif %}?</strong>
+  {% endif %}
+  <span>Entrá a la cafetería, dejá tu reseña y elegí para qué plan la recomendás.</span>
+  <a href="{% url 'reviews:cafe_list' %}{% if lugar %}?zona={{ lugar|urlencode }}{% endif %}">
+    Ver todas las cafeterías{% if lugar %} de {{ lugar }}{% endif %}
+  </a>
+</div>
+
+{% endwith %}

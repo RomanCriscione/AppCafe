@@ -28,16 +28,7 @@
     Encontrá lugares según el momento que querés vivir.
   </p>
 
-  <div class="gota-home-hero__actions">
-
-    <a
-      href="{% url 'reviews:cafe_list' %}"
-      class="gota-home-hero__button"
-    >
-      Encontrar mi próximo café
-    </a>
-
-    </div>
+  {% include "reviews/includes/plan_search.html" with boton="Encontrar mi próximo café" %}
 </section>
 
 

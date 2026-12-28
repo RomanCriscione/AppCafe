@@ -24,7 +24,7 @@ import os, json
 from core.mixins import EmailVerifiedRequiredMixin
 from allauth.account.models import EmailAddress
 from core.rate_limit import rate_limit
-from reviews.utils.ranking import calcular_score_cafe
+from reviews.utils.ranking import rank_cafes
 from .sensory_tags import SENSORY_REVIEW_TAG_GROUPS
 from .models import (
     Review,
@@ -47,6 +47,7 @@ from .models import (
 from .forms import ReviewForm, CafeForm, ReviewReportForm
 from reviews.utils.geo import haversine_distance
 from reviews.utils.localities import matching_locations
+from reviews.utils.plans import PLANS, search_by_plan, with_card_stats
 from core.messages import MESSAGES
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpResponse
@@ -243,16 +244,11 @@ class CafeListView(ListView):
         lat = request.GET.get('lat')
         lon = request.GET.get('lon')
 
+        if self.get_plan():
+            return self.get_plan_results()
 
-        cafes = Cafe.objects.only(
-            'id', 'name', 'location', 'latitude', 'longitude',
-            'photo1', 'photo2', 'photo3',
-            'visibility_level',
-            'is_vegan_friendly', 'is_pet_friendly', 'has_wifi',
-            'has_outdoor_seating', 'has_parking', 'is_accessible',
-            'has_vegetarian_options', 'serves_breakfast', 'serves_alcohol',
-            'has_books_or_games', 'has_air_conditioning'
-)
+        cafes = Cafe.objects.all()
+
         if search:
             query = SearchQuery(search)
 
@@ -274,53 +270,66 @@ class CafeListView(ListView):
             if request.GET.get(field) == "on":
                 cafes = cafes.filter(**{field: True})
 
-        # Alias para que la tarjeta lea avg_rating / num_reviews
-        cafes = cafes.annotate(
-            average_rating=Avg('reviews__rating'),
-            avg_rating=Avg('reviews__rating'),
-            total_reviews=Count('reviews'),
-            num_reviews=Count('reviews'),
-            precio_promedio=Avg('reviews__precio_capuccino'),
-        ).prefetch_related('relationships')
+        cafes = with_card_stats(cafes)
 
-        if orden == 'rating':
-            cafes = cafes.order_by('-average_rating')
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError):
+            lat = lon = None
 
-        elif orden == 'reviews':
-            cafes = cafes.order_by('-total_reviews')
-
-        else:
-            # 🔥 ALGORITMO POR DEFECTO
+        if search and orden in ("", "algoritmo"):
+            # Al buscar por nombre, primero lo que más se parece.
             cafes = list(cafes)
-
-            cafes_vistos = request.session.get("cafes_vistos", [])
-
-            for cafe in cafes:
-                cafe.score = calcular_score_cafe(
-                    cafe,
-                    user=request.user if request.user.is_authenticated else None,
-                    user_lat=float(lat) if lat else None,
-                    user_lon=float(lon) if lon else None,
-                    cafes_vistos_ids=cafes_vistos,
-                )
-
-            cafes.sort(key=lambda c: c.score, reverse=True)
-
+        else:
+            cafes = rank_cafes(cafes, order=orden, user_lat=lat, user_lon=lon)
 
         # Filtro por ubicación (3 km)
-        if lat and lon:
-            try:
-                lat = float(lat)
-                lon = float(lon)
-                cafes = [
-                    cafe for cafe in cafes
-                    if cafe.latitude and cafe.longitude and
-                    haversine_distance(lat, lon, cafe.latitude, cafe.longitude) <= 3
-                ]
-            except ValueError:
-                pass
+        if lat is not None:
+            cafes = [
+                cafe for cafe in cafes
+                if cafe.latitude and cafe.longitude and
+                haversine_distance(lat, lon, cafe.latitude, cafe.longitude) <= 3
+            ]
 
         return cafes
+
+    def get_plan(self):
+        plan = self.request.GET.get("plan")
+        return plan if plan in PLANS else ""
+
+    def get_paginate_by(self, queryset):
+        # Los resultados por plan van en secciones, sin páginas.
+        return None if self.get_plan() else self.paginate_by
+
+    def get_plan_results(self):
+        params = self.request.GET
+        candidates = Cafe.objects.all()
+
+        for field in FEATURE_FIELDS:
+            if params.get(field) == "on":
+                candidates = candidates.filter(**{field: True})
+
+        cafes = candidates
+        zone_locations = None
+
+        if params.get("zona"):
+            zone_locations = matching_locations(params["zona"])
+            cafes = cafes.filter(location__in=zone_locations)
+
+        if params.get("q"):
+            cafes = cafes.filter(
+                Q(name__icontains=params["q"])
+                | Q(location__in=matching_locations(params["q"], partial=True))
+            )
+
+        self.plan_sections = search_by_plan(
+            self.get_plan(),
+            with_card_stats(cafes),
+            order=params.get("orden", ""),
+            zone_locations=zone_locations,
+            candidates=candidates,
+        )
+        return self.plan_sections["recommended"] + self.plan_sections["related"]
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -353,6 +362,21 @@ class CafeListView(ListView):
         )
         context['zona_seleccionada'] = zona
         context['orden_actual'] = request.GET.get('orden', 'algoritmo')
+
+        plan = self.get_plan()
+        context["planes_disponibles"] = Review.PLAN_CHOICES
+        context["plan_seleccionado"] = plan
+
+        if plan:
+            frase = PLANS[plan]["phrase"]
+            lugar = f" en {zona}" if zona else ""
+            context["plan_frase"] = frase
+            context["plan_sections"] = self.plan_sections
+            context["meta_title"] = f"Cafeterías {frase}{lugar} | Gota"
+            context["meta_description"] = (
+                f"Cafeterías {frase}{lugar}, según reseñas reales "
+                "y las características de cada lugar."
+            )
 
         context["campos_activos"] = {
             field: field in request.GET
@@ -650,16 +674,6 @@ def cafe_detail(request, cafe_id):
     elif best_review and best_review.comment:
         txt = best_review.comment.strip()
         one_liner = txt[:90] + ("…" if len(txt) > 90 else "")
-
-    # === Diversidad: marcar café como visto ===
-    vistos = request.session.get("cafes_vistos", [])
-
-    if cafe.id not in vistos:
-        vistos.append(cafe.id)
-
-    # limitar tamaño para no inflar la sesión
-    request.session["cafes_vistos"] = vistos[-50:]
-
 
     return render(
         request,

@@ -12,7 +12,7 @@ except Exception:
 
 from reviews.models import Cafe
 from .serializers import CafeSerializer
-from reviews.utils.ranking import calcular_score_cafe
+from reviews.utils.ranking import rank_cafes
 from rest_framework.response import Response
 
 
@@ -49,34 +49,14 @@ class CafeViewSet(ReadOnlyModelViewSet):
         search = request.query_params.get("search")
 
         if not ordering and not search:
-            cafes = list(queryset)
-
-            lat = request.query_params.get("lat")
-            lon = request.query_params.get("lon")
-
             try:
-                user_lat = float(lat) if lat else None
-                user_lon = float(lon) if lon else None
+                user_lat = float(request.query_params.get("lat"))
+                user_lon = float(request.query_params.get("lon"))
             except (TypeError, ValueError):
-                user_lat = None
-                user_lon = None
+                user_lat = user_lon = None
 
-            for cafe in cafes:
-                cafe.score = calcular_score_cafe(
-                    cafe,
-                    user=(
-                        request.user
-                        if request.user.is_authenticated
-                        else None
-                    ),
-                    user_lat=user_lat,
-                    user_lon=user_lon,
-                    cafes_vistos_ids=[],
-                )
-
-            cafes.sort(
-                key=lambda cafe: cafe.score,
-                reverse=True,
+            cafes = rank_cafes(
+                queryset, user_lat=user_lat, user_lon=user_lon,
             )
 
             serializer = self.get_serializer(
