@@ -4,7 +4,7 @@
     <h2>⚠️ Denuncia recibida en una reseña de {{ cafe.name }}</h2>
     <p><strong>Reseña denunciada</strong></p>
     <ul>
-      <li>Usuario: {{ review.user.username }}</li>
+      <li>Usuario: {{ review.user.public_name }}</li>
       <li>Puntaje: ☕ {{ review.rating|floatformat:1 }}</li>
       <li>Comentario: {{ review.comment|default:"(sin comentario)" }}</li>
     </ul>

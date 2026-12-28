@@ -85,8 +85,12 @@
 
       <input
         type="text"
-        name="username"
-        value="{{ request.user.username }}"
+        name="first_name"
+        value="{{ request.user.first_name }}"
+        placeholder="Nombre"
+        aria-label="Nombre"
+        maxlength="150"
+        required
         class="gota-account-form__input"
       >
 

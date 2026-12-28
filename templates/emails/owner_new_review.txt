@@ -2,7 +2,7 @@
 
 Recibiste una nueva reseña en {{ cafe.name }}:
 
-Usuario: {{ review.user.username }}
+Usuario: {{ review.user.public_name }}
 Puntaje: ☕ {{ review.rating|floatformat:1 }}
 Comentario:
 {{ review.comment|default:"(sin comentario)" }}

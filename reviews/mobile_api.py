@@ -1513,17 +1513,6 @@ class CafeDetailAPIView(APIView):
         reviews_data = []
 
         for review in reviews:
-            full_name = review.user.get_full_name().strip()
-
-            if full_name:
-                user_name = full_name
-            elif review.user.first_name:
-                user_name = review.user.first_name
-            elif review.user.email:
-                user_name = review.user.email.split("@")[0]
-            else:
-                user_name = "Usuario"
-
             avatar_url = None
 
             if review.user.avatar:
@@ -1538,7 +1527,7 @@ class CafeDetailAPIView(APIView):
                 {
                     "id": review.id,
                     "user_id": review.user_id,
-                    "user": user_name,
+                    "user": review.user.public_name,
                     "avatar": avatar_url,
                     "rating": review.rating,
                     "comment": review.comment,

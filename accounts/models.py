@@ -7,6 +7,10 @@ from io import BytesIO
 from django.core.files.base import ContentFile
 
 import os
+import re
+
+
+EMAIL_LIKE = re.compile(r"[^\s@]+@[^\s@]+")
 
 
 class CustomUser(AbstractUser):
@@ -26,20 +30,33 @@ class CustomUser(AbstractUser):
 
     @property
     def public_name(self):
-        full_name = self.get_full_name().strip()
+        """
+        Nombre para mostrar a otras personas. Nunca devuelve un mail:
+        las cuentas creadas desde la app tienen el mail como username.
+        """
+        local, _, domain = (self.email or "").strip().partition("@")
+        apple_relay = domain.lower() == "privaterelay.appleid.com"
 
-        if full_name:
-            return full_name
+        for candidate in (self.first_name, self.username):
+            candidate = (candidate or "").strip()
 
-        username = (self.username or "").strip()
+            # Google y Apple a veces dejan como nombre el inicio del mail.
+            from_email = candidate.lower() == local.lower() and (
+                apple_relay or not candidate.isalpha()
+            )
 
-        if username:
-            return username.split("@")[0]
+            if (
+                candidate
+                and not from_email
+                and not EMAIL_LIKE.search(candidate)
+            ):
+                return candidate
 
-        email = (self.email or "").strip()
+        # Sin nombre: solo las primeras letras del mail, para no revelarlo.
+        letters = re.search(r"[^\W\d_]+", local)
 
-        if email:
-            return email.split("@")[0]
+        if letters and not apple_relay:
+            return letters.group()[:4].capitalize()
 
         return "Usuario de Gota"
 

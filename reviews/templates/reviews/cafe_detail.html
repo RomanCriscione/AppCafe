@@ -99,7 +99,7 @@
       {% for r in schema_reviews %}
       {
         "@type": "Review",
-        "author": { "@type": "Person", "name": "{{ r.user.username|default:'Usuario'|escapejs }}" },
+        "author": { "@type": "Person", "name": "{{ r.user.public_name|escapejs }}" },
         "datePublished": "{{ r.created_at|date:'c' }}",
         "reviewBody": "{{ r.comment|striptags|truncatechars:400|escapejs }}",
         "reviewRating": {
@@ -900,7 +900,7 @@
       <div class="gota-cafe-detail-featured-review__card">
 
         <div class="gota-cafe-detail-featured-review__meta">
-          <strong>{{ best_review.user.username }}</strong>
+          <strong>{{ best_review.user.public_name }}</strong>
           <span>{{ best_review.created_at|date:"d M Y" }}</span>
 
           <span class="gota-cafe-detail-featured-review__rating">

@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.shortcuts import render, redirect
 
 from .forms import CustomUserCreationForm, CustomUserChangeForm
+from .models import EMAIL_LIKE
 
 
 
@@ -70,26 +71,24 @@ def register_owner(request):
 def my_account(request):
 
     if request.method == "POST":
-        new_username = request.POST.get("username", "").strip()
+        first_name = request.POST.get("first_name", "").strip()[:150]
 
-        if not new_username:
+        if not first_name:
             messages.warning(
                 request,
                 "El nombre no puede estar vacío."
             )
 
-        elif type(request.user).objects.filter(
-            username=new_username
-        ).exclude(id=request.user.id).exists():
+        elif EMAIL_LIKE.search(first_name):
 
             messages.warning(
                 request,
-                "Ese nombre ya está en uso."
+                "Usá un nombre, no un mail: lo ven otras personas."
             )
 
         else:
-            request.user.username = new_username
-            request.user.save(update_fields=["username"])
+            request.user.first_name = first_name
+            request.user.save(update_fields=["first_name"])
 
             messages.success(
                 request,

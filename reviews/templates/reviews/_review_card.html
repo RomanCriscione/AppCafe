@@ -8,12 +8,12 @@
   <header class="gota-review-card__header">
 
     <div class="gota-review-card__avatar" aria-hidden="true">
-      {{ review.user.username|default:"U"|slice:":1" }}
+      {{ review.user.public_name|slice:":1" }}
     </div>
 
     <div class="gota-review-card__identity">
       <strong class="gota-review-card__user">
-        {{ review.user.username|default:"Usuario" }}
+        {{ review.user.public_name }}
       </strong>
 
       <span class="gota-review-card__date">

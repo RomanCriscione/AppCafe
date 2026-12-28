@@ -123,7 +123,7 @@ def _render_email(subject_tpl: str, text_tpl: str, html_tpl: str, ctx: dict) -> 
         detail_url = ctx.get("detail_url", "#")
         text_body = (
             f"Novedades en {ctx.get('cafe')}\n\n"
-            f"Usuario: {getattr(getattr(review, 'user', None), 'username', '(desconocido)')}\n"
+            f"Usuario: {getattr(getattr(review, 'user', None), 'public_name', '(desconocido)')}\n"
             f"Puntaje: {getattr(review, 'rating', '-')}\n\n"
             f"Ver: {detail_url}\n"
         )

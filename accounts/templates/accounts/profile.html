@@ -9,7 +9,7 @@
     {% if user.avatar %}
       <img
         src="{{ user.avatar.url }}"
-        alt="Avatar de {{ user.username }}"
+        alt="Avatar de {{ user.public_name }}"
         class="gota-profile-header__avatar"
       >
     {% else %}
@@ -25,7 +25,7 @@
       </span>
 
       <h1 class="gota-profile-header__title">
-        {{ user.username }}
+        {{ user.public_name }}
       </h1>
 
       <p class="gota-profile-header__description">
@@ -50,7 +50,7 @@
         </span>
 
         <strong class="gota-profile-field__value">
-          {{ user.username }}
+          {{ user.public_name }}
         </strong>
       </div>
     </div>
