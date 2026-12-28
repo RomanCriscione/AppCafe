@@ -1,5 +1,6 @@
 """Una sola forma de escribir cada localidad."""
 from collections import Counter
+from statistics import median
 
 SAN_NICOLAS = "San Nicolás"
 SAN_NICOLAS_CITY = "San Nicolás de los Arroyos"
@@ -66,6 +67,39 @@ def canonical_locality(location, province="", latitude=None, longitude=None):
         if _key(name) == key
     )
     return used.most_common(1)[0][0] if used else location
+
+
+def zone_center(locations):
+    """Punto medio de una zona, según sus cafeterías."""
+    from reviews.models import Cafe
+
+    points = list(
+        Cafe.objects.filter(
+            location__in=locations,
+            latitude__isnull=False, longitude__isnull=False,
+        ).values_list("latitude", "longitude")
+    )
+    if not points:
+        return None, None
+    return median(p[0] for p in points), median(p[1] for p in points)
+
+
+def nearest_zone(latitude, longitude, max_km=60):
+    """Zona de la cafetería más cercana a ese punto."""
+    from reviews.models import Cafe
+    from reviews.utils.geo import haversine_distance
+
+    cafes = Cafe.objects.filter(
+        latitude__isnull=False, longitude__isnull=False,
+    ).exclude(location="").values_list("latitude", "longitude", "location")
+    closest = min(
+        (
+            (haversine_distance(latitude, longitude, lat, lon), location)
+            for lat, lon, location in cafes
+        ),
+        default=None,
+    )
+    return closest[1] if closest and closest[0] <= max_km else None
 
 
 def matching_locations(zone, partial=False):

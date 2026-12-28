@@ -392,6 +392,28 @@
   <div id="grid-cafes" class="hidden min-w-0" tabindex="-1" aria-labelledby="titulo-cafeterias">
 
       <div id="resultados" class="min-w-0">
+        {% if zona_recordada %}
+          <div class="gota-last-zone">
+            <span>Primero te mostramos <strong>{{ zona_recordada }}</strong> y después lo más cercano.</span>
+            <a href="{% url 'reviews:cafe_list' %}?zona=todas">Ver todo el país</a>
+          </div>
+        {% elif ofrecer_ubicacion %}
+          <form
+            id="mi-zona-form"
+            method="post"
+            action="{% url 'reviews:use_my_zone' %}"
+            class="gota-last-zone"
+          >
+            {% csrf_token %}
+            <input type="hidden" name="lat">
+            <input type="hidden" name="lon">
+            <span id="mi-zona-texto" role="status">Estás viendo cafeterías de <strong>todo el país</strong>. ¿Vemos primero las que tenés cerca?</span>
+            <button type="submit" class="gota-last-zone__button">
+              <i class="fas fa-location-arrow" aria-hidden="true"></i>
+              Usar mi ubicación
+            </button>
+          </form>
+        {% endif %}
         {% if plan_seleccionado %}
           {% include "reviews/includes/plan_results.html" %}
         {% else %}
@@ -468,6 +490,33 @@
 {% block scripts %}
   {{ block.super }}
   <script>
+    // "Usar mi ubicación": se guarda redondeada, sin el punto exacto.
+    (function () {
+      const form = document.getElementById('mi-zona-form');
+      if (!form) return;
+      const texto = document.getElementById('mi-zona-texto');
+      const boton = form.querySelector('button');
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+
+        function fallo() {
+          boton.disabled = false;
+          texto.textContent = 'No pudimos obtener tu ubicación. Elegí tu zona en "¿Dónde?".';
+        }
+
+        if (!navigator.geolocation) return fallo();
+        boton.disabled = true;
+        texto.textContent = 'Buscando tu zona…';
+
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          form.elements.lat.value = pos.coords.latitude.toFixed(2);
+          form.elements.lon.value = pos.coords.longitude.toFixed(2);
+          form.submit();
+        }, fallo, { timeout: 10000, maximumAge: 600000 });
+      });
+    })();
+
     // Geolocalización
     (function () {
       const form = document.getElementById('ubicacion-form');

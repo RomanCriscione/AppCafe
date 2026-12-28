@@ -2101,6 +2101,44 @@ main, .page-cafe-list, #grid-cafes, .cafe-card, .swiper-slide, .swiper-container
   font-size: 14px;
 }
 
+.gota-last-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+
+  margin: 0 0 18px;
+  padding: 12px 16px;
+
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  border-radius: 12px;
+
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.gota-last-zone strong {
+  color: #172C6D;
+}
+
+.gota-last-zone .gota-last-zone__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.gota-last-zone a {
+  color: #203780;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .gota-plan-section {
   margin-bottom: 36px;
 }

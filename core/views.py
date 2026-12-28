@@ -84,6 +84,7 @@ def home(request):
         "recently_viewed_cafes": recently_viewed_cafes,
         "home_zones": home_zones,
         "zonas_disponibles": zonas_disponibles,
+        "zona_seleccionada": request.session.get("zona_recordada"),
         "planes_disponibles": Review.PLAN_CHOICES,
         "ui_messages": {
             "welcome": core_messages.MESSAGES.get("welcome_user"),

@@ -92,7 +92,7 @@
 
       {% if cafe.plan_distance is not None %}
         <p class="gota-cafe-card__plan-distance">
-          A {% if cafe.plan_distance < 1 %}menos de 1{% else %}{{ cafe.plan_distance|floatformat:0 }}{% endif %} km
+          A {% if cafe.plan_distance < 1 %}menos de 1{% else %}{{ cafe.plan_distance|floatformat:0 }}{% endif %} km{% if cafe.distance_from %} de {{ cafe.distance_from }}{% endif %}
         </p>
       {% endif %}
 

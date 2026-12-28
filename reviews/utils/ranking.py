@@ -12,6 +12,8 @@ from reviews.utils.geo import haversine_distance
 TRUST_REVIEWS = 5
 DEFAULT_RATING = 4.0
 RECENT_DAYS = 45
+# Primero lo cercano, después lo que queda a un viaje y al final el resto.
+DISTANCE_STEPS_KM = (15, 50)
 
 FEATURES = (
     "has_specialty_coffee", "has_artisanal_pastries", "serves_brunch",
@@ -119,6 +121,13 @@ def calcular_score_cafe(cafe, *, user_lat=None, user_lon=None, today=None):
     return round(score, 3)
 
 
+def distance_step(cafe):
+    """0: cerca; 1: hasta 50 km; 2: más lejos o sin ubicación cargada."""
+    if cafe.distance_km is None:
+        return len(DISTANCE_STEPS_KM)
+    return sum(cafe.distance_km > limit for limit in DISTANCE_STEPS_KM)
+
+
 def rank_cafes(cafes, *, order="", user_lat=None, user_lon=None):
     """Ordena por recomendadas, puntuación, cantidad de reseñas o nombre."""
     cafes = load_stats(list(cafes))
@@ -127,6 +136,12 @@ def rank_cafes(cafes, *, order="", user_lat=None, user_lon=None):
         cafe.score = calcular_score_cafe(
             cafe, user_lat=user_lat, user_lon=user_lon,
         )
+        cafe.distance_km = None
+
+        if None not in (user_lat, user_lon, cafe.latitude, cafe.longitude):
+            cafe.distance_km = haversine_distance(
+                user_lat, user_lon, cafe.latitude, cafe.longitude,
+            )
 
     keys = {
         # Las que no tienen reseñas van al final.
@@ -134,5 +149,5 @@ def rank_cafes(cafes, *, order="", user_lat=None, user_lon=None):
         "reviews": lambda c: (-c.total_reviews, -c.fair_rating, -c.score),
         "nombre": lambda c: c.name.casefold(),
     }
-    cafes.sort(key=keys.get(order, lambda c: -c.score))
+    cafes.sort(key=keys.get(order, lambda c: (distance_step(c), -c.score)))
     return cafes

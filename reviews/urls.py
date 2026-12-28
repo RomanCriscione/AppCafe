@@ -9,6 +9,7 @@ urlpatterns = [
     # Reseñas y cafés
     path('', views.ReviewListView.as_view(), name='review_list'),
     path('cafes/', views.CafeListView.as_view(), name='cafe_list'),
+    path('cafes/mi-zona/', views.use_my_zone, name='use_my_zone'),
     path('cafes/nueva/', views.CreateCafeView.as_view(), name='create_cafe'),
     path('cafes/<int:cafe_id>/', views.cafe_detail, name='cafe_detail'),
     path('cafes/<int:cafe_id>/editar/', views.edit_cafe, name='edit_cafe'),

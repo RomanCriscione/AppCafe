@@ -46,7 +46,9 @@ from .models import (
 )
 from .forms import ReviewForm, CafeForm, ReviewReportForm
 from reviews.utils.geo import haversine_distance
-from reviews.utils.localities import matching_locations
+from reviews.utils.localities import (
+    matching_locations, nearest_zone, zone_center,
+)
 from reviews.utils.plans import PLANS, search_by_plan, with_card_stats
 from core.messages import MESSAGES
 from django.contrib.admin.views.decorators import staff_member_required
@@ -238,7 +240,7 @@ class CafeListView(ListView):
 
     def get_queryset(self):
         request = self.request
-        zona = request.GET.get('zona')
+        zona = self.remember_zone()
         orden = request.GET.get('orden', 'algoritmo')
         search = request.GET.get("q")
         lat = request.GET.get('lat')
@@ -281,7 +283,15 @@ class CafeListView(ListView):
             # Al buscar por nombre, primero lo que más se parece.
             cafes = list(cafes)
         else:
-            cafes = rank_cafes(cafes, order=orden, user_lat=lat, user_lon=lon)
+            if (
+                not zona and not search and lat is None
+                and orden in ("", "algoritmo")
+            ):
+                cafes = self.rank_from_last_zone(cafes)
+            else:
+                cafes = rank_cafes(
+                    cafes, order=orden, user_lat=lat, user_lon=lon,
+                )
 
         # Filtro por ubicación (3 km)
         if lat is not None:
@@ -292,6 +302,46 @@ class CafeListView(ListView):
             ]
 
         return cafes
+
+    zona_recordada = None
+
+    def remember_zone(self):
+        """Zona pedida. La guarda para la próxima visita; "todas" la olvida."""
+        zona = self.request.GET.get("zona")
+
+        if zona == "todas":
+            self.request.session.pop("zona_recordada", None)
+            self.request.session.pop("ubicacion", None)
+            return ""
+
+        if zona:
+            locations = matching_locations(zona)
+            if locations:
+                self.request.session["zona_recordada"] = locations[0]
+                self.request.session.pop("ubicacion", None)
+
+        return zona
+
+    def rank_from_last_zone(self, cafes):
+        """La zona de la persona, lo cercano, hasta 50 km y al final el resto."""
+        zona = self.request.session.get("zona_recordada")
+        locations = matching_locations(zona) if zona else []
+
+        if not locations:
+            return rank_cafes(cafes)
+
+        self.zona_recordada = locations[0]
+        ubicacion = self.request.session.get("ubicacion")
+        lat, lon = ubicacion or zone_center(locations)
+        cafes = rank_cafes(cafes, user_lat=lat, user_lon=lon)
+
+        for cafe in cafes:
+            # Si eligió la zona a mano, los km se cuentan desde esa zona.
+            if ubicacion or cafe.location not in locations:
+                cafe.plan_distance = cafe.distance_km
+                cafe.distance_from = "" if ubicacion else locations[0]
+
+        return sorted(cafes, key=lambda cafe: cafe.location not in locations)
 
     def get_plan(self):
         plan = self.request.GET.get("plan")
@@ -312,7 +362,7 @@ class CafeListView(ListView):
         cafes = candidates
         zone_locations = None
 
-        if params.get("zona"):
+        if params.get("zona") and params["zona"] != "todas":
             zone_locations = matching_locations(params["zona"])
             cafes = cafes.filter(location__in=zone_locations)
 
@@ -338,6 +388,9 @@ class CafeListView(ListView):
         zona = request.GET.get("zona")
         orden = request.GET.get("orden")
 
+        if zona == "todas":
+            zona = ""
+
         if zona:
             equivalentes = matching_locations(zona)
 
@@ -361,6 +414,12 @@ class CafeListView(ListView):
             .distinct().order_by('location')
         )
         context['zona_seleccionada'] = zona
+        context['zona_recordada'] = self.zona_recordada
+        # Sin zona, plan ni búsqueda: ofrecemos ordenar por cercanía.
+        context['ofrecer_ubicacion'] = (
+            not zona and not self.zona_recordada and not self.get_plan()
+            and not request.GET.get("q") and not request.GET.get("lat")
+        )
         context['orden_actual'] = request.GET.get('orden', 'algoritmo')
 
         plan = self.get_plan()
@@ -429,6 +488,30 @@ class CafeListView(ListView):
         context['cafes_json'] = json.dumps(cafes_data, cls=DjangoJSONEncoder)
         context['ui_messages'] = _UI_MSG
         return context
+
+
+@require_POST
+def use_my_zone(request):
+    """Guarda la zona más cercana y la ubicación redondeada a 1 km."""
+    try:
+        lat = float(request.POST.get("lat", ""))
+        lon = float(request.POST.get("lon", ""))
+        valid = -90 <= lat <= 90 and -180 <= lon <= 180
+    except ValueError:
+        valid = False
+
+    zona = nearest_zone(lat, lon) if valid else None
+
+    if zona:
+        request.session["zona_recordada"] = zona
+        request.session["ubicacion"] = [round(lat, 2), round(lon, 2)]
+    else:
+        messages.info(
+            request,
+            "Todavía no tenemos cafeterías cerca tuyo. Podés elegir otra zona.",
+        )
+
+    return redirect("reviews:cafe_list")
 
 
 def cafe_detail(request, cafe_id):

@@ -1,11 +1,11 @@
 """Buscador por plan: qué cafeterías sirven para cada momento."""
 from collections import Counter, defaultdict
-from statistics import median
 
 from django.db.models import Avg, Count
 
 from reviews.models import Cafe, Review
 from reviews.utils.geo import haversine_distance
+from reviews.utils.localities import zone_center
 from reviews.utils.ranking import rank_cafes
 
 NEARBY_KM = 15
@@ -149,17 +149,10 @@ def _order(cafes, order):
 
 def _nearby(plan, zone_locations, candidates, votes):
     """Recomendadas para el plan en zonas vecinas, de más cerca a más lejos."""
-    points = list(
-        Cafe.objects.filter(
-            location__in=zone_locations,
-            latitude__isnull=False, longitude__isnull=False,
-        ).values_list("latitude", "longitude")
-    )
-    if not points:
+    lat, lon = zone_center(zone_locations)
+    if lat is None:
         return []
 
-    lat = median(point[0] for point in points)
-    lon = median(point[1] for point in points)
     found = []
 
     for cafe in with_card_stats(
