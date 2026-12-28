@@ -114,3 +114,52 @@ class PlanSearchTests(TestCase):
         response = self.client.get("/")
         self.assertContains(response, 'name="plan"')
         self.assertContains(response, '<option value="Bernal"')
+
+    # App móvil
+
+    def api(self, **params):
+        return self.client.get("/api/mobile/plan-search/", params)
+
+    def test_mobile_zone_and_plan(self):
+        data = self.api(zona="quilmes", plan="leer").json()
+        sections = {section["key"]: section for section in data["sections"]}
+        self.assertEqual(
+            sections["recommended"]["title"],
+            "Recomendadas para leer o desconectar en Quilmes",
+        )
+        cafe = sections["recommended"]["cafes"][0]
+        self.assertEqual((cafe["name"], cafe["plan_votes"]), ("Muy votada", 2))
+        self.assertIsNone(cafe["distance_km"])
+        self.assertEqual(
+            [c["name"] for c in sections["nearby"]["cafes"]], ["Bernal"],
+        )
+
+    def test_mobile_location_leaves_out_far_cafes(self):
+        data = self.api(plan="leer", lat="-34.72", lon="-58.25").json()
+        cafes = data["sections"][0]["cafes"]
+        self.assertEqual(
+            {c["name"] for c in cafes}, {"Muy votada", "Votada", "Bernal"},
+        )
+        self.assertEqual(cafes[0]["distance_km"], 0)
+
+        # Si no hay nada a 50 km, muestra lo que haya.
+        data = self.api(plan="leer", lat="-54.8", lon="-68.3").json()
+        self.assertEqual(len(data["sections"][0]["cafes"]), 4)
+
+    def test_mobile_bad_requests(self):
+        self.assertEqual(self.api().status_code, 400)
+        self.assertEqual(self.api(plan="x").status_code, 400)
+        self.assertEqual(
+            self.api(plan="leer", zona="Atlántida").json()["sections"], [],
+        )
+        self.assertEqual(
+            self.api(plan="leer", lat="nan", lon="x").status_code, 200,
+        )
+
+    def test_web_plan_uses_the_saved_location(self):
+        self.client.post(
+            reverse("reviews:use_my_zone"), {"lat": "-34.72", "lon": "-58.25"},
+        )
+        response = self.search(plan="leer")
+        self.assertNotIn("Lejos", self.names(response, "recommended"))
+        self.assertContains(response, "A menos de 1 km")

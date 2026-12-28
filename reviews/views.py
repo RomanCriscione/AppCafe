@@ -352,6 +352,20 @@ class CafeListView(ListView):
         # Los resultados por plan van en secciones, sin páginas.
         return None if self.get_plan() else self.paginate_by
 
+    def get_plan_location(self, zone_locations):
+        """Sin zona elegida, el plan se busca cerca de la persona."""
+        session = self.request.session
+        location = session.get("ubicacion")
+
+        if not location and not zone_locations and session.get("zona_recordada"):
+            location = zone_center(
+                matching_locations(session["zona_recordada"])
+            )
+
+        if not location or location[0] is None:
+            return {}
+        return {"user_lat": location[0], "user_lon": location[1]}
+
     def get_plan_results(self):
         params = self.request.GET
         candidates = Cafe.objects.all()
@@ -379,6 +393,7 @@ class CafeListView(ListView):
             order=params.get("orden", ""),
             zone_locations=zone_locations,
             candidates=candidates,
+            **self.get_plan_location(zone_locations),
         )
         return self.plan_sections["recommended"] + self.plan_sections["related"]
 

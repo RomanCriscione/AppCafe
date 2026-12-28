@@ -6,7 +6,7 @@ from django.db.models import Avg, Count
 from reviews.models import Cafe, Review
 from reviews.utils.geo import haversine_distance
 from reviews.utils.localities import zone_center
-from reviews.utils.ranking import rank_cafes
+from reviews.utils.ranking import distance_step, rank_cafes
 
 NEARBY_KM = 15
 NEARBY_LIMIT = 6
@@ -137,8 +137,10 @@ def _annotate(cafes, plan, votes):
     return cafes
 
 
-def _order(cafes, order):
-    cafes = rank_cafes(cafes, order=order)
+def _order(cafes, order, user_lat, user_lon):
+    cafes = rank_cafes(
+        cafes, order=order, user_lat=user_lat, user_lon=user_lon,
+    )
 
     if order in ("rating", "reviews", "nombre"):
         return cafes
@@ -170,15 +172,27 @@ def _nearby(plan, zone_locations, candidates, votes):
     return _annotate(found[:NEARBY_LIMIT], plan, votes)
 
 
-def search_by_plan(plan, cafes, *, order="", zone_locations=None, candidates=None):
+def search_by_plan(
+    plan, cafes, *, order="", zone_locations=None, candidates=None,
+    user_lat=None, user_lon=None,
+):
     """
     Separa los resultados según qué tan seguros estamos:
     - recommended: alguien la eligió para este plan en su reseña.
     - related: sus características o etiquetas van con el plan.
     - nearby: recomendadas en zonas vecinas, si en la elegida hay pocas.
+
+    Si se sabe dónde está la persona y no eligió zona, busca hasta 50 km.
     """
     votes = _votes(plan)
-    cafes = _order(_annotate(list(cafes), plan, votes), order)
+    cafes = _order(
+        _annotate(list(cafes), plan, votes), order, user_lat, user_lon,
+    )
+
+    if zone_locations is None:
+        close = [cafe for cafe in cafes if distance_step(cafe) < 2]
+        cafes = close or cafes
+
     recommended = [cafe for cafe in cafes if cafe.plan_votes]
     related = [
         cafe for cafe in cafes

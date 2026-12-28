@@ -6,6 +6,7 @@ from .mobile_api import (
     MyMapAPIView,
     MyGotasAPIView,
     RedeemCouponAPIView,
+    PlanSearchAPIView,
     SetCafeStatusAPIView,
     CafeCheckInAPIView,
     SetCafeCollectionAPIView,
@@ -70,6 +71,11 @@ urlpatterns = [
         name="mobile-claim-reward-unlock",
     ),
 
+    path(
+        "plan-search/",
+        PlanSearchAPIView.as_view(),
+        name="mobile-plan-search",
+    ),
     path(
         "reward-unlocks/<int:unlock_id>/locations/",
         RewardUnlockLocationsAPIView.as_view(),

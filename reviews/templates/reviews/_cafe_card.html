@@ -96,6 +96,12 @@
         </p>
       {% endif %}
 
+      {% if plan_seleccionado and cafe.plan_distance is None and cafe.distance_km is not None %}
+        <p class="gota-cafe-card__plan-distance">
+          A {% if cafe.distance_km < 1 %}menos de 1{% else %}{{ cafe.distance_km|floatformat:0 }}{% endif %} km
+        </p>
+      {% endif %}
+
       {% if cafe.plan_reasons %}
         <div class="gota-cafe-card__tags">
           {% for reason in cafe.plan_reasons %}

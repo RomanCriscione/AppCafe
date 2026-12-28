@@ -18,6 +18,9 @@ from .sensory_tags import (
     SENSORY_REVIEW_TAG_NAMES,
 )
 
+from reviews.utils.geo import haversine_distance
+from reviews.utils.localities import matching_locations
+from reviews.utils.plans import PLANS, search_by_plan, with_card_stats
 from reviews.utils.view_stats import register_view
 from reviews.models import (
     Cafe,
@@ -1628,6 +1631,104 @@ class CafeDetailAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+class PlanSearchAPIView(APIView):
+    """
+    GET /api/mobile/plan-search/?plan=leer&zona=Quilmes&lat=..&lon=..
+
+    Buscador por zona y plan. Devuelve los resultados en secciones ya
+    tituladas, para poder ajustar los textos sin publicar otra app.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        plan = request.query_params.get("plan", "")
+
+        if plan not in PLANS:
+            return Response(
+                {"success": False, "message": "Elegí un plan."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            lat = float(request.query_params.get("lat", ""))
+            lon = float(request.query_params.get("lon", ""))
+            located = -90 <= lat <= 90 and -180 <= lon <= 180
+        except ValueError:
+            located = False
+
+        if not located:
+            lat = lon = None
+
+        zone = request.query_params.get("zona", "").strip()
+        locations = matching_locations(zone) if zone else None
+        candidates = Cafe.objects.all()
+        cafes = candidates
+
+        if zone:
+            zone = locations[0] if locations else zone
+            cafes = candidates.filter(location__in=locations)
+
+        found = search_by_plan(
+            plan,
+            with_card_stats(cafes),
+            zone_locations=locations,
+            candidates=candidates,
+            user_lat=lat,
+            user_lon=lon,
+        )
+        phrase = PLANS[plan]["phrase"]
+        place = f" en {zone}" if zone else ""
+        texts = {
+            "recommended": (
+                f"Recomendadas {phrase}{place}",
+                "Las eligió para este plan gente que ya fue.",
+            ),
+            "related": (
+                "También pueden servirte" if found["recommended"]
+                else f"Pueden servirte {phrase}{place}",
+                "Por lo que ofrecen o por cómo las describen. "
+                "Todavía nadie las recomendó para este plan.",
+            ),
+            "nearby": (
+                f"Cerca de {zone}",
+                f"Recomendadas {phrase} en zonas vecinas.",
+            ),
+        }
+
+        return Response({
+            "success": True,
+            "plan": plan,
+            "zone": zone,
+            "sections": [
+                {
+                    "key": key,
+                    "title": title,
+                    "text": text,
+                    "cafes": [
+                        self.serialize(cafe, lat, lon) for cafe in found[key]
+                    ],
+                }
+                for key, (title, text) in texts.items() if found[key]
+            ],
+        })
+
+    def serialize(self, cafe, lat, lon):
+        distance = None
+
+        if None not in (lat, lon, cafe.latitude, cafe.longitude):
+            distance = round(
+                haversine_distance(lat, lon, cafe.latitude, cafe.longitude), 1,
+            )
+
+        return {
+            **CafeSerializer(cafe, context={"request": self.request}).data,
+            "plan_votes": cafe.plan_votes,
+            "plan_reasons": cafe.plan_reasons,
+            "distance_km": distance,
+        }
+
 
 class RelatedCafesAPIView(APIView):
     """
