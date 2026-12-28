@@ -1929,7 +1929,7 @@ def mapa_cafes(request):
         "is_pet_friendly", "has_wifi", "has_outdoor_seating", "is_vegan_friendly",
         "has_parking", "is_accessible", "has_vegetarian_options", "serves_breakfast",
         "serves_alcohol", "has_books_or_games", "has_air_conditioning",
-        "has_gluten_free", "has_specialty_coffee", "has_artisanal_pastries",
+        "has_gluten_free_options", "has_specialty_coffee", "has_artisanal_pastries",
     ]
 
     cafes_data = []

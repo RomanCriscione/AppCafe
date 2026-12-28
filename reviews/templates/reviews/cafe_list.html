@@ -344,12 +344,7 @@
 
             {% if cafes %}
         <p class="sr-only">
-          Cafeterías con experiencias como
-          {% for cafe in cafes %}
-            {% for tag in cafe.tags.all|slice:":2" %}
-              {{ tag.name }}{% if not forloop.last %}, {% endif %}
-            {% endfor %}
-          {% endfor %}
+          Cafeterías{% if zona_seleccionada %} en {{ zona_seleccionada }}{% endif %}
           según reseñas reales de la comunidad.
         </p>
       {% endif %}

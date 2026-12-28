@@ -244,7 +244,7 @@ fieldset { border-top: 1px solid var(--border); margin-top: .5rem; padding-top: 
 
 form button[type="submit"]:not(.btn),
 form input[type="submit"]:not(.btn) {
-  background: var(--primary);
+  background: #203780;
   color: #fff;
   padding: .55rem .9rem;
   border-radius: var(--radius-md);
@@ -254,7 +254,7 @@ form input[type="submit"]:not(.btn) {
   cursor: pointer;
 }
 form button[type="submit"]:not(.btn):hover,
-form input[type="submit"]:not(.btn):hover { background: var(--primary-600); }
+form input[type="submit"]:not(.btn):hover { background: #172C6D; }
 
 form a.button-reset, form a[type="reset"] {
   display: inline-flex; align-items: center; justify-content: center;
@@ -2125,7 +2125,7 @@ main, .page-cafe-list, #grid-cafes, .cafe-card, .swiper-slide, .swiper-container
 
   .gota-cafe-filters {
     border-radius: 0 18px 18px 0;
-    padding: 20px 18px;
+    padding: 20px 18px calc(20px + var(--gota-app-banner-space, 0px));
   }
 }
 
@@ -2375,7 +2375,7 @@ main, .page-cafe-list, #grid-cafes, .cafe-card, .swiper-slide, .swiper-container
 .gota-cafe-filters-toggle {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(16px + var(--gota-app-banner-space, 0px));
   z-index: 1001;
 
   min-height: 46px;
@@ -6628,22 +6628,43 @@ main, .page-cafe-list, #grid-cafes, .cafe-card, .swiper-slide, .swiper-container
 }
 
 @media (max-width: 640px) {
+  /* Una sola fila deslizable: el mapa queda a la vista. */
   .gota-map-filters {
-    margin-bottom: 22px;
+    margin-bottom: 14px;
+  }
+
+  .gota-map-filters__header {
+    margin-bottom: 8px;
+  }
+
+  .gota-map-filters__kicker {
+    display: none;
   }
 
   .gota-map-filters__title {
-    font-size: 17px;
+    font-size: 14px;
   }
 
   .gota-map-filters__list {
+    flex-wrap: nowrap;
     gap: 7px;
+    margin: 0 -18px;
+    padding: 0 18px 6px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .gota-map-filters__list::-webkit-scrollbar {
+    display: none;
   }
 
   .gota-map-filter {
-    min-height: 32px;
-    padding: 6px 9px;
-    font-size: 10.5px;
+    flex-shrink: 0;
+    min-height: 38px;
+    padding: 6px 12px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 }
 

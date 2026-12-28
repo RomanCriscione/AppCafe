@@ -803,10 +803,21 @@ function copyCafeLink(url, btn){
     ? 'https://apps.apple.com/ar/app/gota/id6809239462'
     : 'https://play.google.com/store/apps/details?id=ar.gogota.app';
 
+  // El espacio que ocupa el banner sube los botones fijos que taparía.
+  function reservarEspacio() {
+    const alto = banner.offsetHeight;
+    document.documentElement.style.setProperty(
+      '--gota-app-banner-space', alto ? (alto + 12) + 'px' : '0px'
+    );
+  }
+
   banner.classList.add('gota-app-banner-visible');
+  reservarEspacio();
+  window.addEventListener('resize', reservarEspacio);
 
   close.addEventListener('click', function () {
     banner.classList.remove('gota-app-banner-visible');
+    reservarEspacio();
     try {
       localStorage.setItem('gota_app_banner_dismissed', '1');
     } catch (e) {}
