@@ -7,6 +7,7 @@ from io import BytesIO
 from django.core.files.base import ContentFile
 import os
 from reviews.utils.images import resize_and_compress
+from reviews.utils.localities import canonical_locality
 from .claims import ClaimStatus
 import secrets
 
@@ -259,6 +260,16 @@ class Cafe(models.Model):
         ]
 
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+
+        if update_fields is None or "location" in update_fields:
+            self.location = canonical_locality(
+                self.location,
+                self.province,
+                self.latitude,
+                self.longitude,
+            )
+
         super().save(*args, **kwargs)
 
     def average_rating(self):

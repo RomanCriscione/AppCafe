@@ -138,6 +138,11 @@
           </label>
 
           {{ form.location|add_class:"gota-create-field__input" }}
+          <datalist id="localidades-gota">
+            {% for localidad in form.location_options %}
+              <option value="{{ localidad }}"></option>
+            {% endfor %}
+          </datalist>
 
           {% if form.location.errors %}
             <p class="gota-create-field__error">

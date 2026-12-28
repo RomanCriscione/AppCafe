@@ -232,6 +232,22 @@ class CafeForm(forms.ModelForm):
             'has_books_or_games': 'Libros o juegos',
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['location'].widget.attrs.update({
+            'list': 'localidades-gota',
+            'autocomplete': 'off',
+        })
+
+    def location_options(self):
+        """Sugerencias para escribir la localidad siempre igual."""
+        return (
+            Cafe.objects.exclude(location='')
+            .order_by('location')
+            .values_list('location', flat=True)
+            .distinct()
+        )
+
     def clean_address(self):
         address = self.cleaned_data.get('address')
         if not address or len(address) < 5:

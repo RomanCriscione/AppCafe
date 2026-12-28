@@ -46,6 +46,7 @@ from .models import (
 )
 from .forms import ReviewForm, CafeForm, ReviewReportForm
 from reviews.utils.geo import haversine_distance
+from reviews.utils.localities import matching_locations
 from core.messages import MESSAGES
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpResponse
@@ -260,12 +261,14 @@ class CafeListView(ListView):
                 rank=SearchRank(SearchVector("name", "location"), query),
                 similarity=TrigramSimilarity("name", search)
             ).filter(
-                Q(rank__gte=0.1) | Q(similarity__gt=0.2)
+                Q(rank__gte=0.1)
+                | Q(similarity__gt=0.2)
+                | Q(location__in=matching_locations(search, partial=True))
             ).order_by("-rank", "-similarity")
 
 
         if zona:
-            cafes = cafes.filter(location=zona)
+            cafes = cafes.filter(location__in=matching_locations(zona))
 
         for field in FEATURE_FIELDS:
             if request.GET.get(field) == "on":
@@ -327,6 +330,12 @@ class CafeListView(ListView):
         orden = request.GET.get("orden")
 
         if zona:
+            equivalentes = matching_locations(zona)
+
+            # Un enlace viejo ("Mar del plata") muestra el nombre correcto.
+            if equivalentes and zona not in equivalentes:
+                zona = equivalentes[0]
+
             context["meta_title"] = f"Cafeterías en {zona} | Gota"
             context["meta_description"] = (
                 f"Descubrí cafeterías en {zona}: reseñas reales, buen café y experiencias con identidad."
@@ -342,7 +351,7 @@ class CafeListView(ListView):
             Cafe.objects.values_list('location', flat=True)
             .distinct().order_by('location')
         )
-        context['zona_seleccionada'] = request.GET.get('zona')
+        context['zona_seleccionada'] = zona
         context['orden_actual'] = request.GET.get('orden', 'algoritmo')
 
         context["campos_activos"] = {
