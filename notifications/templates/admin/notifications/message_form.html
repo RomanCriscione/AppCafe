@@ -1,0 +1,40 @@
+{% extends "admin/change_form.html" %}
+
+{% block submit_buttons_bottom %}
+{% if original.sent_at %}
+  <p>
+    Enviado el {{ original.sent_at|date:"j/n/Y H:i" }}.
+    <a href="{% url 'admin:notifications_message_send' original.pk %}">Ver el resultado</a>
+  </p>
+{% elif has_change_permission or has_add_permission %}
+  <div class="submit-row">
+    <input type="submit" class="default" name="_review" value="Guardar y revisar">
+    <input type="submit" name="_save" value="Guardar borrador">
+    {% if original and has_delete_permission %}
+      <a class="deletelink" href="{% url 'admin:notifications_message_delete' original.pk %}">Eliminar</a>
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block admin_change_form_document_ready %}
+{{ block.super }}
+<script>
+  // Muestra solo los datos que hacen falta según lo elegido.
+  (function () {
+    var rules = [
+      ["id_audience", "zone", ".field-zone"],
+      ["id_audience", "one", ".field-user"],
+      ["id_destination", "cafe", ".field-cafe"]
+    ];
+    rules.forEach(function (rule) {
+      var select = document.getElementById(rule[0]);
+      var row = document.querySelector(rule[2]);
+      if (!select || !row) { return; }
+      function update() { row.style.display = select.value === rule[1] ? "" : "none"; }
+      select.addEventListener("change", update);
+      update();
+    });
+  })();
+</script>
+{% endblock %}

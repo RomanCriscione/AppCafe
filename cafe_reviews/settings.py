@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "core",
     "reviews",
     "surveys",
+    "notifications",
 
     # Third party
     "rest_framework",
@@ -200,6 +201,15 @@ LANGUAGE_CODE = "es-ar"
 TIME_ZONE = "America/Argentina/Buenos_Aires"
 USE_I18N = True
 USE_TZ = True
+
+# ======================================================
+# NOTIFICACIONES AL CELULAR
+# ======================================================
+# Clave de Firebase (el JSON completo). Se carga en Render, nunca en el código.
+FIREBASE_CREDENTIALS = config("FIREBASE_CREDENTIALS", default="").strip()
+NOTIFICATIONS_IN_BACKGROUND = config(
+    "NOTIFICATIONS_IN_BACKGROUND", default=True, cast=bool,
+)
 
 # ======================================================
 # STATIC / MEDIA

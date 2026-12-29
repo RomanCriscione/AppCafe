@@ -11,6 +11,9 @@ from django.utils import timezone
 from django.conf import settings
 from django.core.mail import send_mail
 
+from notifications.models import AutomaticNotice
+from notifications.services import notify
+
 from .models import (
     CafeCheckIn,
     CafeReward,
@@ -1227,6 +1230,15 @@ def approve_reward_claim(
     user_email = claim.user.email
     cafe_name = claim.cafe.name
     approved_points = total_points
+
+    notify(
+        AutomaticNotice.Kind.GOTAS_APPROVED,
+        claim.user_id,
+        f"claim:{claim.pk}",
+        {"destination": "gotas"},
+        cafeteria=cafe_name,
+        gotas=approved_points,
+    )
 
     transaction.on_commit(
         lambda: send_reward_claim_approved_email(

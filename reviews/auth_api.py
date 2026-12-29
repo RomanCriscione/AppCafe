@@ -651,6 +651,8 @@ class MobileLogoutAPIView(APIView):
     def post(self, request):
 
         Token.objects.filter(user=request.user).delete()
+        # Sin sesión no llegan avisos de la cuenta.
+        request.user.devices.update(user=None)
 
         return Response(
             {

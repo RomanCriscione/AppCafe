@@ -1,0 +1,77 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Inicio</a> &rsaquo;
+  <a href="{% url 'admin:notifications_message_changelist' %}">Mensajes</a> &rsaquo;
+  Revisar y enviar
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  .gota-push { max-width: 520px; }
+  .gota-push__card {
+    display: flex; gap: 12px; padding: 16px; margin: 0 0 20px;
+    border-radius: 18px; background: #eceff4; color: #1f2937;
+  }
+  .gota-push__icon {
+    flex: 0 0 38px; height: 38px; border-radius: 10px; background: #fff;
+    display: grid; place-items: center; font-size: 20px;
+  }
+  .gota-push__card p { margin: 2px 0 0; padding: 0; color: #374151; overflow-wrap: anywhere; }
+  .gota-push__card strong { overflow-wrap: anywhere; }
+  .gota-push dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px; margin: 0 0 20px; }
+  .gota-push dt { margin: 0; font-weight: 600; }
+  .gota-push dd { margin: 0; }
+  .gota-push .button { padding: 10px 15px; }
+  .gota-push__actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+</style>
+
+<div class="gota-push">
+  <p>Así se va a ver:</p>
+  <div class="gota-push__card">
+    <span class="gota-push__icon" aria-hidden="true">☕</span>
+    <div>
+      <strong>{{ message.title }}</strong>
+      <p>{{ message.body }}</p>
+    </div>
+  </div>
+
+  <dl>
+    <dt>Para</dt>
+    <dd>
+      {{ message.get_audience_display }}{% if message.audience == "zone" %}: {{ message.zone }}{% elif message.audience == "one" %}: {{ message.user }}{% endif %}
+    </dd>
+    <dt>Al tocarla, abre</dt>
+    <dd>{% if message.destination == "cafe" and message.cafe %}{{ message.cafe.name }}{% else %}{{ message.get_destination_display }}{% endif %}</dd>
+    {% if not message.sent_at %}
+    <dt>Le llega a</dt>
+    <dd><strong>{{ people }} persona{{ people|pluralize }}</strong> ({{ devices }} celular{{ devices|pluralize:"es" }})</dd>
+    {% endif %}
+  </dl>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if message.sent_at %}
+      <p>Se envió el {{ message.sent_at|date:"j/n/Y H:i" }}.</p>
+      {% if waiting and ready %}
+        <p>Faltan {{ waiting }}. Si pasaron unos minutos, podés continuar.</p>
+        <button class="button" name="continue" value="1">Continuar el envío</button>
+      {% endif %}
+    {% elif not ready %}
+      <p>{{ not_ready }}</p>
+      <a href="{% url 'admin:notifications_message_change' message.pk %}">Volver a editar</a>
+    {% else %}
+      <div class="gota-push__actions">
+        <button class="button" name="test" value="1">Probar en mi celular</button>
+        {% if people %}
+        <button class="button default" name="send" value="1"
+          onclick="return confirm('¿Enviar a {{ people }} persona{{ people|pluralize }}? No se puede deshacer.')">Enviar ahora</button>
+        {% endif %}
+        <a href="{% url 'admin:notifications_message_change' message.pk %}">Volver a editar</a>
+      </div>
+    {% endif %}
+  </form>
+</div>
+{% endblock %}

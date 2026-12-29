@@ -28,6 +28,8 @@ from .mobile_api import (
     RewardUnlockLocationsAPIView,
 )
 
+from notifications.api import DeviceAPIView
+
 from .auth_api import (
     MobileLoginAPIView,
     MobileGoogleLoginAPIView,
@@ -41,6 +43,12 @@ from .auth_api import (
 
 
 urlpatterns = [
+    path(
+        "devices/",
+        DeviceAPIView.as_view(),
+        name="mobile-devices",
+    ),
+
     path(
         "my-map/",
         MyMapAPIView.as_view(),
