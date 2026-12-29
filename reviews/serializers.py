@@ -1,8 +1,15 @@
+from django.db.models import Avg
 from django.db.models import Count
 from rest_framework import serializers
 from reviews.models import Cafe, Tag
 from reviews.models import CafeRelationship
 from django.contrib.auth import get_user_model
+
+
+def rounded_rating(cafe):
+    """Promedio con un decimal, o None si no tiene reseñas."""
+    average = cafe.reviews.aggregate(average=Avg("rating"))["average"]
+    return None if average is None else round(average, 1)
 
 
 class TagSerializer(serializers.ModelSerializer):
@@ -23,13 +30,7 @@ class CafeSerializer(serializers.ModelSerializer):
     top_tags = serializers.SerializerMethodField()
 
     def get_average_rating(self, obj):
-        from django.db.models import Avg
-
-        return (
-            obj.reviews.aggregate(
-                average=Avg("rating")
-            )["average"]
-        )
+        return rounded_rating(obj)
 
     def build_image_url(self, image_field):
         if image_field:
@@ -156,13 +157,7 @@ class CafeRelationshipSerializer(serializers.ModelSerializer):
         return None
 
     def get_average_rating(self, obj):
-        from django.db.models import Avg
-
-        return (
-            obj.cafe.reviews.aggregate(
-                average=Avg("rating")
-            )["average"]
-        )
+        return rounded_rating(obj.cafe)
 
     class Meta:
         model = CafeRelationship

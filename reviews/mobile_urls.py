@@ -7,6 +7,8 @@ from .mobile_api import (
     MyGotasAPIView,
     RedeemCouponAPIView,
     PlanSearchAPIView,
+    OwnerReviewsAPIView,
+    ReplyReviewAPIView,
     SetCafeStatusAPIView,
     CafeCheckInAPIView,
     SetCafeCollectionAPIView,
@@ -183,6 +185,18 @@ urlpatterns = [
         "cafes/<int:cafe_id>/reviews/create/",
         CreateReviewAPIView.as_view(),
         name="mobile-create-review",
+    ),
+
+    path(
+        "cafes/<int:cafe_id>/reviews/",
+        OwnerReviewsAPIView.as_view(),
+        name="mobile-owner-reviews",
+    ),
+
+    path(
+        "reviews/<int:review_id>/reply/",
+        ReplyReviewAPIView.as_view(),
+        name="mobile-reply-review",
     ),
 
     path(

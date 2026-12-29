@@ -35,7 +35,9 @@ def _review_notices(sender, instance, created, raw=False, **kwargs):
         return
     if created:
         notify(
-            Kind.NEW_REVIEW, cafe.owner_id, f"review:{instance.pk}", data,
+            Kind.NEW_REVIEW, cafe.owner_id, f"review:{instance.pk}",
+            # Al dueño le abre la pantalla para responder.
+            {**data, "destination": "owner_reviews"},
             cafeteria=cafe.name, estrellas=instance.rating,
         )
     elif instance._first_reply:

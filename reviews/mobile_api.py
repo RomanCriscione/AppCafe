@@ -1424,6 +1424,80 @@ class BlockUserAPIView(APIView):
         )
 
 
+def _owner_review_data(review):
+    return {
+        "id": review.id,
+        "user": review.user.public_name,
+        "rating": review.rating,
+        "comment": review.comment,
+        "created_at": timezone.localtime(review.created_at).strftime(
+            "%d/%m/%Y"
+        ),
+        "owner_reply": (review.owner_reply or "").strip(),
+    }
+
+
+class OwnerReviewsAPIView(APIView):
+    """
+    GET /api/mobile/cafes/<cafe_id>/reviews/
+
+    Todas las reseñas de una cafetería, solo para su dueño.
+    Primero las que faltan responder.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, cafe_id):
+        cafe = get_object_or_404(Cafe, id=cafe_id, owner=request.user)
+        reviews = [
+            _owner_review_data(review)
+            for review in cafe.reviews.select_related("user").order_by(
+                "-created_at", "-id",
+            )
+        ]
+        reviews.sort(key=lambda review: bool(review["owner_reply"]))
+
+        return Response({"cafe": cafe.name, "reviews": reviews})
+
+
+class ReplyReviewAPIView(APIView):
+    """
+    PUT /api/mobile/reviews/<review_id>/reply/ {reply}
+
+    El dueño responde, corrige o borra (vacía) su respuesta.
+    """
+
+    permission_classes = [IsAuthenticated]
+    MAX_LENGTH = 1000
+
+    def put(self, request, review_id):
+        review = get_object_or_404(
+            Review.objects.select_related("user", "cafe"),
+            id=review_id,
+            cafe__owner=request.user,
+        )
+        reply = request.data.get("reply")
+
+        if not isinstance(reply, str) or len(reply.strip()) > self.MAX_LENGTH:
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "La respuesta puede tener hasta "
+                        f"{self.MAX_LENGTH} caracteres."
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        review.owner_reply = reply.strip()
+        review.save(update_fields=["owner_reply"])
+
+        return Response(
+            {"success": True, "review": _owner_review_data(review)}
+        )
+
+
 class CafeDetailAPIView(APIView):
     """
     GET /api/mobile/cafes/<cafe_id>/
@@ -1628,6 +1702,10 @@ class CafeDetailAPIView(APIView):
                 "reviews": reviews_data,
                 "reviews_count": cafe.reviews.count(),
                 "my_review": my_review_data,
+                "is_owner": (
+                    request.user.is_authenticated
+                    and cafe.owner_id == request.user.id
+                ),
             },
             status=status.HTTP_200_OK,
         )

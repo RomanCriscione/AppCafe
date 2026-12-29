@@ -138,6 +138,7 @@ class NotificationTests(TestCase):
         self.assertEqual(title, "Nueva reseña en Café Uno")
         self.assertIn("4 de 5", body)
         self.assertEqual(data["cafe_id"], self.cafe.pk)
+        self.assertEqual(data["destination"], "owner_reviews")
 
     def test_only_the_first_reply_notifies(self):
         self.device(self.ana)
