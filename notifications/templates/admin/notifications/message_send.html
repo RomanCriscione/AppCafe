@@ -46,8 +46,15 @@
     <dt>Al tocarla, abre</dt>
     <dd>{% if message.destination == "cafe" and message.cafe %}{{ message.cafe.name }}{% else %}{{ message.get_destination_display }}{% endif %}</dd>
     {% if not message.sent_at %}
-    <dt>Le llega a</dt>
-    <dd><strong>{{ people }} persona{{ people|pluralize }}</strong> ({{ devices }} celular{{ devices|pluralize:"es" }})</dd>
+    <dt>En el celular</dt>
+    <dd>
+      {% if message.push %}<strong>{{ people }} persona{{ people|pluralize }}</strong> ({{ devices }} celular{{ devices|pluralize:"es" }}){% else %}No se avisa{% endif %}
+    </dd>
+    <dt>En la app</dt>
+    <dd>
+      En la campanita, aunque no acepten notificaciones.
+      {% if message.show_until %}Hasta el {{ message.show_until|date:"j/n/Y" }}.{% endif %}
+    </dd>
     {% endif %}
   </dl>
 
@@ -64,11 +71,11 @@
       <a href="{% url 'admin:notifications_message_change' message.pk %}">Volver a editar</a>
     {% else %}
       <div class="gota-push__actions">
+        {% if message.push %}
         <button class="button" name="test" value="1">Probar en mi celular</button>
-        {% if people %}
-        <button class="button default" name="send" value="1"
-          onclick="return confirm('¿Enviar a {{ people }} persona{{ people|pluralize }}? No se puede deshacer.')">Enviar ahora</button>
         {% endif %}
+        <button class="button default" name="send" value="1"
+          onclick="return confirm('{% if message.push %}¿Enviar a {{ people }} persona{{ people|pluralize }} y mostrarlo en la app?{% else %}¿Mostrarlo en la app?{% endif %}')">Enviar ahora</button>
         <a href="{% url 'admin:notifications_message_change' message.pk %}">Volver a editar</a>
       </div>
     {% endif %}

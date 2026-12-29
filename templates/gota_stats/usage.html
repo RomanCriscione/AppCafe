@@ -1,0 +1,69 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Inicio</a> &rsaquo; Qué funciona</div>
+{% endblock %}
+
+{% block content %}
+  <p>Los últimos 7 días contra los 7 anteriores. Hoy todavía no terminó.</p>
+
+  {% for name, rows in groups %}
+    <div class="module" style="max-width: 780px; margin-bottom: 24px;">
+      <table style="width: 100%;">
+        <caption>{{ name }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Qué</th>
+            <th scope="col">Últimos 7 días</th>
+            <th scope="col">7 anteriores</th>
+            <th scope="col">Últimos 30 días</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for label, week, before, month in rows %}
+            <tr>
+              <th scope="row">{{ label }}</th>
+              <td><strong>{{ week }}</strong></td>
+              <td>{{ before }}</td>
+              <td>{{ month }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endfor %}
+
+  <div class="module" style="max-width: 780px; margin-bottom: 24px;">
+    <table style="width: 100%;">
+      <caption>Tus últimos mensajes</caption>
+      <thead>
+        <tr>
+          <th scope="col">Mensaje</th>
+          <th scope="col">Enviado</th>
+          <th scope="col">Lo tocaron</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for message in last_messages %}
+          <tr>
+            <th scope="row">{{ message.title }}</th>
+            <td>{{ message.sent_at|date:"j/n/Y" }}</td>
+            <td>{{ message.opens }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3">Todavía no enviaste ninguno.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    Celulares con notificaciones que abrieron la app:
+    {% for days, total in phones %}<strong>{{ total }}</strong> en {{ days }} días{% if not forloop.last %}, {% endif %}{% endfor %}.
+  </p>
+  <p>
+    Compartir, links y avisos tocados se cuentan desde la versión 1.2.0 de la
+    app. Son cantidades: no se guarda quién fue, y una persona puede contar
+    más de una vez.
+  </p>
+{% endblock %}

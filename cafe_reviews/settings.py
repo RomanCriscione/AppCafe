@@ -212,6 +212,20 @@ NOTIFICATIONS_IN_BACKGROUND = config(
 )
 
 # ======================================================
+# LINKS QUE ABREN LA APP
+# ======================================================
+# Huellas públicas de las firmas de la app en Android. La primera es la de
+# subida; la de Google Play se agrega en Render, separada por comas.
+ANDROID_APP_FINGERPRINTS = [
+    "C8:2A:61:B5:49:CB:6C:CE:44:66:55:3D:BF:3E:0F:A2:"
+    "40:35:D1:7E:A0:BC:20:98:BD:FA:FA:BB:26:A3:DC:B7",
+] + [
+    value.strip().upper()
+    for value in config("ANDROID_PLAY_FINGERPRINT", default="").split(",")
+    if value.strip()
+]
+
+# ======================================================
 # STATIC / MEDIA
 # ======================================================
 STATIC_URL = "/static/"

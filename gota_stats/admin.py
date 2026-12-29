@@ -16,6 +16,7 @@ from .metrics import (
     COHORT_WINDOWS, SERIES_COLUMNS, Period, REGISTRATIONS, cohort_totals, coverage,
     engagement, location_totals, month_totals,
 )
+from .usage import last_messages, phones, usage_rows
 
 PANEL_MONTHS = 12
 EXPORT_MONTHS = 24
@@ -122,6 +123,17 @@ def dashboard(request):
 
 
 @superuser_view
+def usage(request):
+    return TemplateResponse(request, "gota_stats/usage.html", {
+        **admin.site.each_context(request),
+        "title": "Qué funciona",
+        "groups": usage_rows(),
+        "phones": phones(),
+        "last_messages": last_messages(),
+    })
+
+
+@superuser_view
 def export(request, dataset):
     if dataset not in EXPORTS:
         raise Http404
@@ -143,5 +155,6 @@ def export(request, dataset):
 
 urlpatterns = [
     path("", dashboard, name="dashboard"),
+    path("uso/", usage, name="usage"),
     path("csv/<slug:dataset>/", export, name="export"),
 ]

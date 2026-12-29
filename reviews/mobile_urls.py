@@ -30,7 +30,7 @@ from .mobile_api import (
     RewardUnlockLocationsAPIView,
 )
 
-from notifications.api import DeviceAPIView
+from notifications.api import DeviceAPIView, InboxAPIView, UsageAPIView
 
 from .auth_api import (
     MobileLoginAPIView,
@@ -49,6 +49,18 @@ urlpatterns = [
         "devices/",
         DeviceAPIView.as_view(),
         name="mobile-devices",
+    ),
+
+    path(
+        "inbox/",
+        InboxAPIView.as_view(),
+        name="mobile-inbox",
+    ),
+
+    path(
+        "usage/",
+        UsageAPIView.as_view(),
+        name="mobile-usage",
     ),
 
     path(

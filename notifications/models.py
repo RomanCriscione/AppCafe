@@ -57,6 +57,7 @@ class AutomaticNotice(models.Model):
         GOTAS_APPROVED = "gotas_approved", "Gotas aprobadas"
         OWNER_REPLY = "owner_reply", "La cafetería respondió tu reseña"
         NEW_REVIEW = "new_review", "Reseña nueva (para dueños)"
+        VISIT_REMINDER = "visit_reminder", "¿Ya fuiste? (guardó en Quiero ir)"
 
     # Datos que se pueden usar en el texto de cada aviso.
     PLACEHOLDERS = {
@@ -65,9 +66,12 @@ class AutomaticNotice(models.Model):
         Kind.GOTAS_APPROVED: ("cafeteria", "gotas"),
         Kind.OWNER_REPLY: ("cafeteria",),
         Kind.NEW_REVIEW: ("cafeteria", "estrellas"),
+        Kind.VISIT_REMINDER: ("cafeteria",),
     }
     # Los que dependen de una fecha y no de algo que acaba de pasar.
-    SCHEDULED = (Kind.COUPON_EXPIRING, Kind.REWARD_PENDING)
+    SCHEDULED = (
+        Kind.COUPON_EXPIRING, Kind.REWARD_PENDING, Kind.VISIT_REMINDER,
+    )
 
     kind = models.CharField(
         "Aviso", max_length=30, choices=Kind.choices, unique=True,
@@ -82,7 +86,7 @@ class AutomaticNotice(models.Model):
         "Días", null=True, blank=True,
         help_text=(
             "Cupón por vencer: cuántos días antes avisar. "
-            "Beneficio sin elegir: cuántos días esperar."
+            "Beneficio sin elegir y ¿Ya fuiste?: cuántos días esperar."
         ),
     )
     last_run_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -146,6 +150,20 @@ class Message(models.Model):
         "reviews.Cafe", on_delete=models.SET_NULL,
         null=True, blank=True, related_name="+", verbose_name="Cafetería",
     )
+    push = models.BooleanField(
+        "Avisar también en el celular", default=True,
+        help_text="Sin tildar, aparece solo en la campanita de la app.",
+    )
+    show_until = models.DateField(
+        "Mostrar en la app hasta", null=True, blank=True,
+        help_text="Para promociones que vencen. Vacío: 60 días.",
+    )
+    hidden = models.BooleanField(
+        "Quitado de la app", default=False, editable=False,
+    )
+    opens = models.PositiveIntegerField(
+        "Lo tocaron", default=0, editable=False,
+    )
     created_at = models.DateTimeField("Creado", auto_now_add=True)
     sent_at = models.DateTimeField(
         "Enviado", null=True, blank=True, editable=False,
@@ -174,6 +192,28 @@ class Message(models.Model):
             errors["cafe"] = "Elegí la cafetería."
         if errors:
             raise ValidationError(errors)
+
+
+class InboxItem(models.Model):
+    """
+    Aviso personal guardado en la campanita de la app. Existe aunque la
+    persona no reciba notificaciones en el celular.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="inbox", verbose_name="Usuario",
+    )
+    kind = models.CharField(max_length=30)
+    event = models.CharField(max_length=80, unique=True)
+    title = models.CharField(max_length=200)
+    body = models.CharField(max_length=400)
+    data = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["user", "-created_at"])]
 
 
 class Delivery(models.Model):

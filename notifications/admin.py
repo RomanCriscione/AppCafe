@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.widgets import AdminDateWidget
 from django.db.models import Count, Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -109,8 +110,9 @@ class MessageForm(forms.ModelForm):
         model = Message
         fields = (
             "title", "body", "audience", "zone", "user", "destination", "cafe",
+            "push", "show_until",
         )
-        widgets = TEXT_WIDGETS
+        widgets = {**TEXT_WIDGETS, "show_until": AdminDateWidget}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -133,10 +135,23 @@ class MessageForm(forms.ModelForm):
 class MessageAdmin(admin.ModelAdmin):
     form = MessageForm
     change_form_template = "admin/notifications/message_form.html"
-    list_display = ("title", "audience", "state", "result", "created_at")
+    list_display = (
+        "title", "audience", "state", "result", "opens", "created_at",
+    )
     list_filter = ("audience",)
     search_fields = ("title", "body")
     autocomplete_fields = ("user", "cafe")
+    actions = ("remove_from_app", "return_to_app")
+
+    @admin.action(description="Quitar de la app")
+    def remove_from_app(self, request, queryset):
+        total = queryset.update(hidden=True)
+        self.message_user(request, f"{total} mensaje(s) quitados de la app.")
+
+    @admin.action(description="Volver a mostrar en la app")
+    def return_to_app(self, request, queryset):
+        total = queryset.update(hidden=False)
+        self.message_user(request, f"{total} mensaje(s) visibles en la app.")
 
     def get_queryset(self, request):
         status = Delivery.Status
@@ -172,12 +187,16 @@ class MessageAdmin(admin.ModelAdmin):
 
     @admin.display(description="Estado")
     def state(self, obj):
-        return "Enviado" if obj.sent_at else "Borrador"
+        if not obj.sent_at:
+            return "Borrador"
+        return "Quitado de la app" if obj.hidden else "Enviado"
 
-    @admin.display(description="Enviadas")
+    @admin.display(description="Al celular")
     def result(self, obj):
         if not obj.sent_at:
             return "—"
+        if not obj.push:
+            return "Solo en la app"
         text = f"{obj.ok} de {obj.total}"
         return f"{text} (faltan {obj.waiting})" if obj.waiting else text
 
@@ -215,8 +234,10 @@ class MessageAdmin(admin.ModelAdmin):
         if not super().has_change_permission(request):
             return redirect(change_list)
 
+        needs_firebase = message.push or "test" in request.POST
+
         if request.method == "POST":
-            if not firebase.is_configured():
+            if needs_firebase and not firebase.is_configured():
                 messages.error(request, NOT_READY)
             elif "continue" in request.POST and message.sent_at:
                 services.start(Q(message=message))
@@ -239,12 +260,12 @@ class MessageAdmin(admin.ModelAdmin):
                     )
             elif "send" in request.POST:
                 count = services.send_message(message, request.user)
-                if count:
-                    messages.success(
-                        request, f"Enviando a {count} celular(es).",
-                    )
-                    return redirect(change_list)
-                messages.warning(request, "No hay nadie para recibirlo.")
+                if count is not None:
+                    text = "Ya se ve en la app."
+                    if message.push:
+                        text += f" Enviando a {count} celular(es)."
+                    messages.success(request, text)
+                return redirect(change_list)
             return redirect("admin:notifications_message_send", pk=pk)
 
         devices = services.recipients(message)
@@ -257,7 +278,7 @@ class MessageAdmin(admin.ModelAdmin):
                 "message": message,
                 "people": people(devices),
                 "devices": devices.count(),
-                "ready": firebase.is_configured(),
+                "ready": firebase.is_configured() or not message.push,
                 "not_ready": NOT_READY,
                 "waiting": message.deliveries.filter(
                     status=Delivery.Status.PENDING,

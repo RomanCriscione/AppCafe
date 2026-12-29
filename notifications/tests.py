@@ -9,10 +9,14 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 
-from reviews.models import Cafe, CafeReward, Review, UserCoupon, UserRewardUnlock
+from reviews.models import (
+    Cafe, CafeRelationship, CafeReward, Review, UserCoupon, UserRewardUnlock,
+)
+
+from core.models import DailyCount
 
 from . import firebase, services
-from .models import AutomaticNotice, Delivery, Device, Message
+from .models import AutomaticNotice, Delivery, Device, InboxItem, Message
 
 Kind = AutomaticNotice.Kind
 API = "/api/mobile/devices/"
@@ -197,6 +201,49 @@ class NotificationTests(TestCase):
         self.assertEqual(self.run_now(services.send_due, notice), 1)
         self.assertEqual(self.run_now(services.send_due, notice), 0)
 
+    def saved(self, cafe, days, **values):
+        saved = CafeRelationship.objects.create(
+            user=self.ana, cafe=cafe, status="want_to_go", **values,
+        )
+        CafeRelationship.objects.filter(pk=saved.pk).update(
+            last_status_change_at=timezone.now() - timedelta(days=days),
+        )
+        return saved
+
+    def cafe_named(self, name):
+        return Cafe.objects.create(
+            name=name, address="Calle", location="Quilmes",
+        )
+
+    def test_visit_reminder_is_one_every_two_weeks(self):
+        self.device(self.ana)
+        for name, days in (("A", 12), ("B", 8), ("Nuevo", 2), ("Viejo", 50)):
+            self.saved(self.cafe_named(name), days)
+        notice = AutomaticNotice.objects.get(kind=Kind.VISIT_REMINDER)
+        self.assertEqual(self.run_now(services.send_due, notice), 1)
+        self.assertEqual(self.out[0][1], "¿Ya fuiste a B?")
+        self.assertEqual(self.run_now(services.send_due, notice), 0)
+        InboxItem.objects.update(
+            created_at=timezone.now() - timedelta(days=15),
+        )
+        self.assertEqual(self.run_now(services.send_due, notice), 1)
+        self.assertEqual(self.out[1][1], "¿Ya fuiste a A?")
+        InboxItem.objects.update(
+            created_at=timezone.now() - timedelta(days=15),
+        )
+        self.assertEqual(self.run_now(services.send_due, notice), 0)
+
+    def test_visit_reminder_skips_reviewed_visited_and_own_cafes(self):
+        reviewed, visited = self.cafe_named("R"), self.cafe_named("V")
+        own = self.cafe_named("P")
+        Cafe.objects.filter(pk=own.pk).update(owner=self.ana)
+        for cafe in (reviewed, visited, own):
+            self.saved(cafe, 8)
+        self.review(cafe=reviewed)
+        CafeRelationship.objects.filter(cafe=visited).update(status="visited")
+        notice = AutomaticNotice.objects.get(kind=Kind.VISIT_REMINDER)
+        self.assertEqual(self.run_now(services.send_due, notice), 0)
+
     def test_scheduled_notices_respect_the_hour(self):
         self.device(self.ana)
         self.turn_on(Kind.COUPON_EXPIRING)
@@ -255,7 +302,7 @@ class NotificationTests(TestCase):
         response = self.client.post(
             reverse("admin:notifications_message_add"),
             {"title": "2x1", "body": "Hoy", "audience": "all",
-             "destination": "home", "_review": "1"},
+             "destination": "home", "push": "on", "_review": "1"},
         )
         message = Message.objects.get()
         url = reverse("admin:notifications_message_send", args=[message.pk])
@@ -308,6 +355,121 @@ class NotificationTests(TestCase):
         self.client.force_login(self.ana)
         self.assertEqual(self.client.post(url, {"send": "1"}).status_code, 302)
         self.assertEqual(Delivery.objects.count(), 0)
+
+    # Campanita de la app
+
+    def bell(self, user=None, **params):
+        headers = {}
+        if user:
+            token, _ = Token.objects.get_or_create(user=user)
+            headers["HTTP_AUTHORIZATION"] = f"Token {token.key}"
+        response = self.client.get("/api/mobile/inbox/", params, **headers)
+        self.assertEqual(response.status_code, 200)
+        return [item["title"] for item in response.json()["items"]]
+
+    def test_personal_notice_is_kept_without_phone_or_permission(self):
+        self.turn_on(Kind.NEW_REVIEW)
+        self.run_now(self.review)
+        self.device(self.owner, personal=False)
+        with self.settings(FIREBASE_CREDENTIALS=""):
+            self.run_now(self.review)
+        self.assertEqual(self.out, [])
+        self.assertEqual(
+            self.bell(self.owner), ["Nueva reseña en Café Uno"] * 2,
+        )
+        self.assertEqual(self.bell(self.ana), [])
+        self.assertEqual(self.bell(), [])
+
+    def test_bell_shows_each_person_what_is_for_them(self):
+        def send(title, **values):
+            message = Message.objects.create(title=title, body="x", **values)
+            self.run_now(services.send_message, message, self.admin)
+
+        send("todos")
+        send("quilmes", audience="zone", zone="Quilmes")
+        send("palermo", audience="zone", zone="Palermo")
+        send("dueños", audience="owners")
+        send("ana", audience="one", user=self.ana)
+        Message.objects.create(title="borrador", body="x")
+        self.assertEqual(self.bell(), ["todos"])
+        self.assertEqual(
+            self.bell(lat=-34.72, lon=-58.25), ["quilmes", "todos"],
+        )
+        self.assertEqual(self.bell(self.owner), ["dueños", "todos"])
+        self.device(self.ana, zone="Palermo")
+        self.assertEqual(self.bell(self.ana), ["ana", "palermo", "todos"])
+
+    def test_app_only_message_never_reaches_the_phone(self):
+        self.device(self.ana)
+        message = self.message(push=False)
+        with self.settings(FIREBASE_CREDENTIALS=""):
+            self.assertEqual(
+                self.run_now(services.send_message, message, self.admin), 0,
+            )
+        self.assertEqual(self.out, [])
+        self.assertEqual(self.bell(), ["Hola"])
+
+    def test_expired_removed_and_old_messages_disappear(self):
+        now, today = timezone.now(), timezone.localdate()
+        day = timedelta(days=1)
+        for title, sent_at, values in (
+            ("hoy", now, {"show_until": today}),
+            ("vencido", now, {"show_until": today - day}),
+            ("viejo", now - 61 * day, {}),
+            ("quitado", now, {}),
+        ):
+            Message.objects.create(
+                title=title, body="x", sent_at=sent_at, **values,
+            )
+        self.client.force_login(self.admin)
+        self.client.post(
+            reverse("admin:notifications_message_changelist"),
+            {"action": "remove_from_app",
+             "_selected_action": Message.objects.get(title="quitado").pk},
+        )
+        self.client.logout()
+        self.assertEqual(self.bell(), ["hoy"])
+
+    def test_opening_the_bell_does_not_repeat_scheduled_notices(self):
+        self.turn_on(Kind.COUPON_EXPIRING)
+        self.coupon(1)
+        notice = AutomaticNotice.objects.get(kind=Kind.COUPON_EXPIRING)
+        self.run_now(services.send_due, notice)
+        self.run_now(services.send_due, notice)
+        self.assertEqual(InboxItem.objects.count(), 1)
+
+    # Qué funciona
+
+    def use(self, **data):
+        return self.client.post(
+            "/api/mobile/usage/", data, content_type="application/json",
+        ).status_code
+
+    def test_usage_counts_without_people(self):
+        message = self.message(sent_at=timezone.now())
+        draft = self.message()
+        self.assertEqual(self.use(name="share"), 200)
+        self.assertEqual(self.use(name="share"), 200)
+        for notice in (
+            f"m{message.pk}", f"m{draft.pk}", "owner_reply", "otro",
+            "m²", "m" + "9" * 50,
+        ):
+            self.assertEqual(self.use(name="notice_open", notice=notice), 200)
+        self.assertEqual(self.use(name="inventado"), 400)
+        self.assertEqual(self.use(name=["share"]), 400)
+        self.assertEqual(
+            dict(DailyCount.objects.values_list("name", "count")),
+            {"share": 2, "notice_open": 6, "open_owner_reply": 1},
+        )
+        message.refresh_from_db()
+        draft.refresh_from_db()
+        self.assertEqual((message.opens, draft.opens), (1, 0))
+
+        url = reverse("gota_stats:usage")
+        self.client.force_login(self.ana)
+        self.assertNotEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(url), "Tocaron compartir")
 
     # Resultado de Firebase
 

@@ -5,11 +5,13 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import close_old_connections, transaction
-from django.db.models import Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from . import firebase
-from .models import AutomaticNotice, Delivery, Destination, Device, Message
+from .models import (
+    AutomaticNotice, Delivery, Destination, Device, InboxItem, Message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +21,13 @@ FIRST_HOUR, LAST_HOUR = 10, 21
 RUN_EVERY = timedelta(hours=3)
 # "Beneficio sin elegir" no se repite antes de este plazo.
 REWARD_PAUSE = timedelta(days=30)
+# "¿Ya fuiste?": uno por persona en este plazo, y no por guardados viejos.
+VISIT_PAUSE = timedelta(days=14)
+VISIT_MAX_AGE = timedelta(days=30)
 BATCH = 100
+# Lo que se ve en la campanita de la app.
+INBOX_AGE = timedelta(days=60)
+INBOX_LIMIT = 50
 
 
 # ----------------------------------------------------------------- Envío
@@ -121,30 +129,36 @@ def recipients(message):
 
 
 def _message_data(message):
-    data = {"destination": message.destination}
+    # "notice" permite saber cuáles se tocan.
+    data = {"destination": message.destination, "notice": f"m{message.pk}"}
     if message.destination == Destination.CAFE and message.cafe_id:
         data["cafe_id"] = message.cafe_id
     return data
 
 
 def send_message(message, sent_by):
-    """Envía una sola vez, aunque se toque el botón dos veces."""
+    """
+    Envía una sola vez, aunque se toque el botón dos veces. Devuelve a
+    cuántos celulares sale, o None si no se envió.
+    """
     with transaction.atomic():
         message = Message.objects.select_for_update().get(pk=message.pk)
 
-        if message.sent_at or not firebase.is_configured():
+        if message.sent_at or (message.push and not firebase.is_configured()):
+            return None
+
+        message.sent_at = timezone.now()
+        message.sent_by = sent_by
+        message.save(update_fields=["sent_at", "sent_by"])
+
+        if not message.push:
             return 0
 
-        count = queue(
+        return queue(
             recipients(message), kind="message",
             event=f"message:{message.pk}", title=message.title,
             body=message.body, data=_message_data(message), message=message,
         )
-        if count:
-            message.sent_at = timezone.now()
-            message.sent_by = sent_by
-            message.save(update_fields=["sent_at", "sent_by"])
-        return count
 
 
 def send_test(message, user):
@@ -157,7 +171,67 @@ def send_test(message, user):
     )
 
 
+# ----------------------------------------------------- Campanita de la app
+
+def inbox(user, zone):
+    """Lo que esta persona ve en la campanita, de lo más nuevo a lo más viejo."""
+    since = timezone.now() - INBOX_AGE
+    audience = Q(audience=Message.Audience.ALL)
+
+    if zone:
+        audience |= Q(audience=Message.Audience.ZONE, zone=zone)
+    if user:
+        audience |= Q(audience=Message.Audience.ONE, user=user)
+        if user.cafes.exists():
+            audience |= Q(audience=Message.Audience.OWNERS)
+
+    messages = Message.objects.filter(
+        audience,
+        Q(show_until__isnull=True) | Q(show_until__gte=timezone.localdate()),
+        sent_at__gte=since, hidden=False,
+    ).order_by("-sent_at")[:INBOX_LIMIT]
+
+    items = [
+        {
+            "id": f"m{message.pk}", "title": message.title,
+            "body": message.body, "data": _message_data(message),
+            "date": message.sent_at,
+        }
+        for message in messages
+    ]
+    if user:
+        items += [
+            {
+                "id": f"p{item.pk}", "title": item.title, "body": item.body,
+                "data": item.data, "date": item.created_at,
+            }
+            for item in user.inbox.filter(created_at__gte=since)[:INBOX_LIMIT]
+        ]
+
+    return sorted(items, key=lambda item: item["date"], reverse=True)[
+        :INBOX_LIMIT
+    ]
+
+
 # --------------------------------------------------- Avisos automáticos
+
+def _deliver(notice, user_id, event, data, values):
+    """Lo guarda en la app siempre, y en el celular si la persona aceptó."""
+    title, body = notice.render(**values)
+    data = {**data, "notice": str(notice.kind)}
+    _, created = InboxItem.objects.get_or_create(
+        event=event,
+        defaults={
+            "user_id": user_id, "kind": notice.kind, "title": title,
+            "body": body, "data": data,
+        },
+    )
+    queue(
+        Device.objects.filter(user_id=user_id, personal=True),
+        kind=notice.kind, event=event, title=title, body=body, data=data,
+    )
+    return created
+
 
 def notify(kind, user_id, event, data, **values):
     """Aviso a una persona. Nunca interrumpe lo que lo originó."""
@@ -170,11 +244,7 @@ def notify(kind, user_id, event, data, **values):
             if notice is None or user_id is None:
                 return 0
 
-            title, body = notice.render(**values)
-            return queue(
-                Device.objects.filter(user_id=user_id, personal=True),
-                kind=kind, event=event, title=title, body=body, data=data,
-            )
+            return _deliver(notice, user_id, event, data, values)
     except Exception:
         logger.exception("No se pudo preparar un aviso automático")
         return 0
@@ -199,6 +269,37 @@ def _due_unlocks(days):
     ).order_by("user_id", "-id")
 
 
+def _due_visits(days):
+    """Guardaron un café en "Quiero ir" y todavía no lo reseñaron."""
+    from reviews.models import CafeRelationship, Review
+
+    now = timezone.now()
+    reviewed = Review.objects.filter(
+        user=OuterRef("user"), cafe=OuterRef("cafe"),
+    )
+    return (
+        CafeRelationship.objects.filter(
+            status=CafeRelationship.WANT_TO_GO,
+            last_status_change_at__lte=now - timedelta(days=days),
+            last_status_change_at__gt=(
+                now - timedelta(days=days) - VISIT_MAX_AGE
+            ),
+        )
+        .exclude(Exists(reviewed))
+        .exclude(cafe__owner=F("user"))
+        .select_related("cafe")
+        .order_by("user_id", "-last_status_change_at")
+    )
+
+
+def _recently_notified(kind, pause):
+    return set(
+        InboxItem.objects.filter(
+            kind=kind, created_at__gt=timezone.now() - pause,
+        ).values_list("user_id", flat=True)
+    )
+
+
 def _days_left(expires_at):
     days = (timezone.localdate(expires_at) - timezone.localdate()).days
     return {0: "hoy", 1: "mañana"}.get(days, f"en {days} días")
@@ -206,10 +307,6 @@ def _days_left(expires_at):
 
 def due(notice):
     """[(user_id, event, data, values)] de lo que falta avisar hoy."""
-    reachable = set(
-        Device.objects.filter(personal=True, user__isnull=False)
-        .values_list("user_id", flat=True)
-    )
     pending = []
 
     if notice.kind == Kind.COUPON_EXPIRING:
@@ -224,11 +321,7 @@ def due(notice):
                 },
             ))
     elif notice.kind == Kind.REWARD_PENDING:
-        recent = set(
-            Delivery.objects.filter(
-                kind=notice.kind, created_at__gt=timezone.now() - REWARD_PAUSE,
-            ).values_list("user_id", flat=True)
-        )
+        recent = _recently_notified(notice.kind, REWARD_PAUSE)
         for unlock in _due_unlocks(notice.days or 0):
             # Uno por persona, aunque tenga varios beneficios.
             if unlock.user_id not in recent:
@@ -239,26 +332,35 @@ def due(notice):
                     {"destination": Destination.GOTAS.value}, {},
                 ))
 
+    elif notice.kind == Kind.VISIT_REMINDER:
+        recent = _recently_notified(notice.kind, VISIT_PAUSE)
+        asked = set(
+            InboxItem.objects.filter(kind=notice.kind)
+            .values_list("event", flat=True)
+        )
+        for saved in _due_visits(notice.days or 0):
+            event = f"visit:{saved.pk}"
+            if saved.user_id not in recent and event not in asked:
+                recent.add(saved.user_id)
+                pending.append((
+                    saved.user_id, event,
+                    {
+                        "destination": Destination.CAFE.value,
+                        "cafe_id": saved.cafe_id,
+                    },
+                    {"cafeteria": saved.cafe.name},
+                ))
+
     done = set(
-        Delivery.objects.filter(event__in=[item[1] for item in pending])
+        InboxItem.objects.filter(event__in=[item[1] for item in pending])
         .values_list("event", flat=True)
     )
-    return [
-        item for item in pending
-        if item[0] in reachable and item[1] not in done
-    ]
+    return [item for item in pending if item[1] not in done]
 
 
 def send_due(notice):
     """Manda ahora los que corresponden. Sirve también con el aviso apagado."""
-    sent = 0
-    for user_id, event, data, values in due(notice):
-        title, body = notice.render(**values)
-        sent += bool(queue(
-            Device.objects.filter(user_id=user_id, personal=True),
-            kind=notice.kind, event=event, title=title, body=body, data=data,
-        ))
-    return sent
+    return sum(_deliver(notice, *item) for item in due(notice))
 
 
 def run_scheduled():
@@ -268,10 +370,7 @@ def run_scheduled():
     """
     now = timezone.now()
 
-    if (
-        not firebase.is_configured()
-        or not FIRST_HOUR <= timezone.localtime(now).hour < LAST_HOUR
-    ):
+    if not FIRST_HOUR <= timezone.localtime(now).hour < LAST_HOUR:
         return
 
     for notice in AutomaticNotice.objects.filter(
